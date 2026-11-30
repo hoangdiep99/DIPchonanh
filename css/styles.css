@@ -339,16 +339,24 @@ a {
 .folder-tabs {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  max-height: 116px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
   padding-bottom: 2px;
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .folder-tabs::-webkit-scrollbar {
-  display: none;
+  height: 4px;
+  width: 4px;
+}
+.folder-tabs::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.2);
+  border-radius: 999px;
 }
 
 .folder-tab {
@@ -4684,5 +4692,12 @@ a {
   }
   #admin-form-card.is-open-mobile {
     display: block;
+  }
+  .folder-tabs {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    max-height: none !important;
+    -webkit-overflow-scrolling: touch;
   }
 }
