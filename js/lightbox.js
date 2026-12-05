@@ -49,6 +49,7 @@ export class LightboxModal {
     this.stageEl = this.modalEl.querySelector('#lb-stage');
     this.imgContainerEl = this.modalEl.querySelector('#lb-img-container');
     this.imgEl = this.modalEl.querySelector('#lb-img');
+    this.videoFrameEl = this.modalEl.querySelector('#lb-video-frame');
     this.loaderEl = this.modalEl.querySelector('#lb-loader');
 
     this.prevBtn = this.modalEl.querySelector('#lb-prev');
@@ -539,7 +540,15 @@ export class LightboxModal {
     }
   }
 
+  stopVideo() {
+    if (this.videoFrameEl) {
+      this.videoFrameEl.src = '';
+      this.videoFrameEl.classList.add('hidden');
+    }
+  }
+
   close() {
+    this.stopVideo();
     this.isOpen = false;
     this.modalEl.classList.add('hidden');
     document.body.style.overflow = '';
@@ -548,6 +557,7 @@ export class LightboxModal {
 
   navigate(delta) {
     if (this.photos.length <= 1) return;
+    this.stopVideo();
     this.currentIndex = (this.currentIndex + delta + this.photos.length) % this.photos.length;
     this.resetTransform(false);
     this.renderCurrentPhoto();
@@ -575,6 +585,27 @@ export class LightboxModal {
     this.isLoadingSuperRes = false;
     this.updateHdBadge();
 
+    const toggleZoomControls = (show) => {
+      [this.hdBtn, this.zoomOutBtn, this.zoomResetBtn, this.zoomInBtn].forEach((btn) => {
+        if (btn) btn.classList.toggle('hidden', !show);
+      });
+    };
+
+    if (photo.isVideo && this.videoFrameEl) {
+      this.imgEl.classList.add('hidden');
+      this.imgEl.src = '';
+      this.loaderEl.classList.add('hidden');
+      toggleZoomControls(false);
+      this.videoFrameEl.classList.remove('hidden');
+      this.videoFrameEl.src = photo.videoPreviewUrl || `https://drive.google.com/file/d/${photo.id}/preview`;
+      this.syncControls(true);
+      this.renderQualityBadges();
+      return;
+    }
+
+    this.stopVideo();
+    this.imgEl.classList.remove('hidden');
+    toggleZoomControls(true);
     this.imgEl.src = photo.gridUrl;
     this.imgEl.alt = photo.name;
 

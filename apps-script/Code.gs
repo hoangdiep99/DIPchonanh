@@ -180,7 +180,7 @@ function doGet(e) {
     // 2. Phân hệ Đọc Ảnh Google Drive Siêu Tốc
     // Kiểm tra bộ nhớ tạm RAM (CacheService) để phản hồi trong ~0.1s
     var forceRefresh = params.refresh === '1';
-    var cacheKey = 'folder_v2_' + folderId;
+    var cacheKey = 'folder_v3_' + folderId;
     if (!forceRefresh) {
       var cachedJson = getFromCache(cacheKey);
       if (cachedJson) {
@@ -200,13 +200,15 @@ function doGet(e) {
       var file = rootFiles.next();
       var name = file.getName();
       var mime = file.getMimeType();
-      if (mime.indexOf('image/') === 0 || isImageExtension(name)) {
+      var isVid = (mime.indexOf('video/') === 0 || isVideoExtension(name));
+      if (mime.indexOf('image/') === 0 || isImageExtension(name) || isVid) {
         rootPhotos.push({
           id: file.getId(),
           name: name,
           mimeType: mime || 'image/jpeg',
           folderId: folderId,
           folderName: 'Ảnh chung',
+          isVideo: isVid,
           thumbnailLink: 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w800'
         });
       }
@@ -226,13 +228,15 @@ function doGet(e) {
         var sf = subFiles.next();
         var sfName = sf.getName();
         var smime = sf.getMimeType();
-        if (smime.indexOf('image/') === 0 || isImageExtension(sfName)) {
+        var sIsVid = (smime.indexOf('video/') === 0 || isVideoExtension(sfName));
+        if (smime.indexOf('image/') === 0 || isImageExtension(sfName) || sIsVid) {
           subPhotos.push({
             id: sf.getId(),
             name: sfName,
             mimeType: smime || 'image/jpeg',
             folderId: sub.getId(),
             folderName: sub.getName(),
+            isVideo: sIsVid,
             thumbnailLink: 'https://drive.google.com/thumbnail?id=' + sf.getId() + '&sz=w800'
           });
         }
@@ -995,4 +999,8 @@ function isValidAdminToken(token) {
   if (!token) return false;
   var expected = getOrCreateAdminToken();
   return String(token) === String(expected);
+}
+
+function isVideoExtension(name) {
+  return /\.(mp4|mov|m4v|webm|avi|mkv|3gp)$/i.test(name || '');
 }

@@ -228,6 +228,13 @@ export class GalleryGrid {
     imgWrap.appendChild(img);
     this.observer.observe(img);
 
+    if (photo.isVideo) {
+      const videoBadge = document.createElement('span');
+      videoBadge.className = 'video-play-badge';
+      videoBadge.textContent = '▶ VIDEO';
+      imgWrap.appendChild(videoBadge);
+    }
+
     // Góc trên trái: Điểm nhận diện khuôn mặt (nếu đang lọc mặt)
     const badgesLeft = document.createElement('div');
     badgesLeft.className = 'photo-badges-left';

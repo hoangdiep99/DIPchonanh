@@ -1,16 +1,16 @@
 /**
  * Module điều phối chính của ứng dụng Studio Photo Selector
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.45';
-import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.45';
-import { GalleryGrid } from './gallery.js?v=10.45';
-import { LightboxModal } from './lightbox.js?v=10.45';
-import { StorageManager } from './storage.js?v=10.45';
-import { FaceFilterEngine } from './face-filter.js?v=10.45';
-import { ExportService } from './export.js?v=10.45';
-import { AdminManager } from './admin.js?v=10.45';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.45';
-import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.45';
+import { STUDIO_CONFIG } from '../config.js?v=10.46';
+import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.46';
+import { GalleryGrid } from './gallery.js?v=10.46';
+import { LightboxModal } from './lightbox.js?v=10.46';
+import { StorageManager } from './storage.js?v=10.46';
+import { FaceFilterEngine } from './face-filter.js?v=10.46';
+import { ExportService } from './export.js?v=10.46';
+import { AdminManager } from './admin.js?v=10.46';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.46';
+import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.46';
 
 class AppController {
   constructor() {
@@ -3183,6 +3183,18 @@ class AppController {
   // --- Tải Ảnh Gốc 100% Nguyên Bản (20MB) & Lưu Vào Thư Viện Không Rời Trang ---
   async downloadOriginalFile(photo) {
     if (!photo) return;
+    if (photo.isVideo) {
+      const dlUrl = photo.downloadUrl || `https://drive.google.com/uc?export=download&id=${photo.id}`;
+      this.showToast(`⏳ Đang mở tải video ${photo.name}...`, 'info', 3000);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
     const fileName = photo.name && (photo.name.toLowerCase().endsWith('.jpg') || photo.name.toLowerCase().endsWith('.jpeg') || photo.name.toLowerCase().endsWith('.png'))
       ? photo.name
       : `${photo.name || photo.id}.jpg`;

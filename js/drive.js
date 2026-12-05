@@ -14,13 +14,22 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder';
  *  - Cấp 2 (Lưới hiển thị): sz=w800
  *  - Cấp 3 (Xem lớn & Tải gốc): sz=w2048 & export=download
  */
+export function isVideoMimeOrName(mimeType, name) {
+  const m = (mimeType || '').toLowerCase();
+  if (m.startsWith('video/')) return true;
+  return /\.(mp4|mov|m4v|webm|avi|mkv|3gp)$/i.test(name || '');
+}
+
 export function buildDriveUrls(file) {
   const id = file.id;
   const rawThumb = file.thumbnailLink || '';
   const resizedThumb = (width) =>
     rawThumb ? rawThumb.replace(/=s\d+(-[a-z0-9-]+)?$/i, `=w${width}`) : '';
 
+  const isVideo = Boolean(file.isVideo || isVideoMimeOrName(file.mimeType, file.name));
   return {
+    isVideo,
+    videoPreviewUrl: isVideo ? `https://drive.google.com/file/d/${id}/preview` : '',
     // Cấp 1: Quét AI (ưu tiên lh3 trực tiếp để hỗ trợ CORS canvas mượt hơn, có fallback)
     aiUrl: `https://lh3.googleusercontent.com/d/${id}=w400`,
     aiFallbacks: [
@@ -329,7 +338,7 @@ export async function loadDriveAlbum(rootFolderId, apiKey, onProgress, forceRefr
     .sort((a, b) => naturalCollator.compare(a.name, b.name));
 
   const rootImages = rootChildren
-    .filter((item) => SUPPORTED_IMAGE_MIMES.has(item.mimeType))
+    .filter((item) => SUPPORTED_IMAGE_MIMES.has(item.mimeType) || isVideoMimeOrName(item.mimeType, item.name))
     .sort((a, b) => naturalCollator.compare(a.name, b.name));
 
   const photos = [];
@@ -359,7 +368,7 @@ export async function loadDriveAlbum(rootFolderId, apiKey, onProgress, forceRefr
         try {
           const children = await listFolderChildren(current.id, activeKey);
           const imgs = children
-            .filter((item) => SUPPORTED_IMAGE_MIMES.has(item.mimeType))
+            .filter((item) => SUPPORTED_IMAGE_MIMES.has(item.mimeType) || isVideoMimeOrName(item.mimeType, item.name))
             .sort((a, b) => naturalCollator.compare(a.name, b.name));
 
           if (imgs.length > 0) {
