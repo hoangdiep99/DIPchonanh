@@ -1,16 +1,16 @@
 /**
  * Module điều phối chính của ứng dụng Studio Photo Selector
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.48';
-import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.48';
-import { GalleryGrid } from './gallery.js?v=10.48';
-import { LightboxModal } from './lightbox.js?v=10.48';
-import { StorageManager } from './storage.js?v=10.48';
-import { FaceFilterEngine } from './face-filter.js?v=10.48';
-import { ExportService } from './export.js?v=10.48';
-import { AdminManager } from './admin.js?v=10.48';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.48';
-import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.48';
+import { STUDIO_CONFIG } from '../config.js?v=10.49';
+import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.49';
+import { GalleryGrid } from './gallery.js?v=10.49';
+import { LightboxModal } from './lightbox.js?v=10.49';
+import { StorageManager } from './storage.js?v=10.49';
+import { FaceFilterEngine } from './face-filter.js?v=10.49';
+import { ExportService } from './export.js?v=10.49';
+import { AdminManager } from './admin.js?v=10.49';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.49';
+import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.49';
 
 class AppController {
   constructor() {
@@ -977,9 +977,11 @@ class AppController {
     for (const f of this.folders) {
       const tab = document.createElement('button');
       tab.type = 'button';
-      tab.className = `folder-tab${this.activeFolderId === f.id ? ' is-active' : ''}`;
+      const hasVideo = this.allPhotos.some((p) => p.folderId === f.id && p.isVideo) || /video/i.test(f.name || '');
+      const icon = hasVideo ? '🎬' : '📁';
+      tab.className = `folder-tab${hasVideo ? ' is-video-tab' : ''}${this.activeFolderId === f.id ? ' is-active' : ''}`;
       tab.dataset.folderId = f.id;
-      tab.innerHTML = `<span>${f.name}</span><span class="folder-tab-count">${f.count}</span>`;
+      tab.innerHTML = `<span>${icon} ${f.name}</span><span class="folder-tab-count">${f.count}</span>`;
       tab.addEventListener('click', () => {
         this.activeFolderId = f.id;
         this.updateActiveFolderTab();

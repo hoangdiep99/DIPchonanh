@@ -182,7 +182,7 @@ export function getCachedAlbum(rootFolderId) {
     const raw = localStorage.getItem(`${ALBUM_CACHE_PREFIX}${rootFolderId}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.photos) || parsed.photos.length === 0) return null;
+    if (!parsed || parsed.cacheVersion !== 3 || !Array.isArray(parsed.photos) || parsed.photos.length === 0) return null;
     // Tái tạo lại các URL và thuộc tính cho từng ảnh từ cache
     const photos = parsed.photos.map((p) => {
       const urls = buildDriveUrls(p);
@@ -206,6 +206,7 @@ export function setCachedAlbum(rootFolderId, result) {
   try {
     if (!result || !result.photos || !result.photos.length) return;
     const payload = {
+      cacheVersion: 3,
       cachedAt: Date.now(),
       folders: result.folders || [],
       photos: result.photos.map((p) => ({
