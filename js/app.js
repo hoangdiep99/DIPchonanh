@@ -1,16 +1,16 @@
 /**
  * Module điều phối chính của ứng dụng Studio Photo Selector
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.47';
-import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.47';
-import { GalleryGrid } from './gallery.js?v=10.47';
-import { LightboxModal } from './lightbox.js?v=10.47';
-import { StorageManager } from './storage.js?v=10.47';
-import { FaceFilterEngine } from './face-filter.js?v=10.47';
-import { ExportService } from './export.js?v=10.47';
-import { AdminManager } from './admin.js?v=10.47';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.47';
-import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.47';
+import { STUDIO_CONFIG } from '../config.js?v=10.48';
+import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.48';
+import { GalleryGrid } from './gallery.js?v=10.48';
+import { LightboxModal } from './lightbox.js?v=10.48';
+import { StorageManager } from './storage.js?v=10.48';
+import { FaceFilterEngine } from './face-filter.js?v=10.48';
+import { ExportService } from './export.js?v=10.48';
+import { AdminManager } from './admin.js?v=10.48';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.48';
+import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.48';
 
 class AppController {
   constructor() {

@@ -363,32 +363,50 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 13px;
+  padding: 7px 14px;
   border-radius: var(--radius-pill);
   font-size: 13px;
-  font-weight: 500;
-  color: var(--ink-secondary);
-  background: transparent;
-  border: 1px solid transparent;
+  font-weight: 600;
+  color: #1e293b;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
   white-space: nowrap;
   transition: all 0.16s ease;
 }
 
 .folder-tab:hover {
-  background: var(--bg-subtle);
+  background: #f1f5f9;
+  border-color: #94a3b8;
   color: var(--ink-primary);
+  transform: translateY(-1px);
 }
 
 .folder-tab.is-active {
-  background: var(--ink-primary);
+  background: #0f172a;
   color: #FFFFFF;
-  border-color: var(--ink-primary);
+  border-color: #0f172a;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.2);
+}
+
+.folder-tab.is-video-tab:not(.is-active) {
+  background: #fdf2f8;
+  border-color: #fbcfe8;
+  color: #be185d;
 }
 
 .folder-tab-count {
   font-size: 11px;
-  opacity: 0.72;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
   font-variant-numeric: tabular-nums;
+}
+
+.folder-tab.is-active .folder-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 
 .search-box {
