@@ -14,6 +14,88 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder';
  *  - Cấp 2 (Lưới hiển thị): sz=w800
  *  - Cấp 3 (Xem lớn & Tải gốc): sz=w2048 & export=download
  */
+export function isOneDriveUrl(input) {
+  if (!input) return false;
+  const s = String(input).trim();
+  return /^od:/i.test(s) || /^https?:\/\/(1drv\.ms|onedrive\.live\.com|[^/]+\.sharepoint\.com)\//i.test(s);
+}
+
+export function unwrapOneDriveUrl(input) {
+  const s = String(input || '').trim();
+  return s.replace(/^od:/i, '');
+}
+
+export function buildOneDriveUrls(file, shareUrl, workerUrl) {
+  const base = workerUrl.replace(/\/+$/, '');
+  const qs = (size) =>
+    `${base}?action=file&shareUrl=${encodeURIComponent(shareUrl)}&itemId=${encodeURIComponent(file.id)}&size=${size}`;
+  const isVideo = Boolean(file.isVideo || isVideoMimeOrName(file.mimeType, file.name));
+  return {
+    isVideo,
+    videoPreviewUrl: isVideo ? qs('raw') : '',
+    aiUrl: qs('medium'),
+    aiFallbacks: [qs('large')].filter(Boolean),
+    gridUrl: qs('large'),
+    gridFallbacks: [qs('medium')].filter(Boolean),
+    lightboxUrl: qs('raw'),
+    lightboxFallbacks: [qs('large')].filter(Boolean),
+    originalUrl: qs('raw'),
+    originalFallbacks: [],
+    downloadUrl: qs('raw'),
+  };
+}
+
+export async function loadOneDriveAlbum(rootFolderId, forceRefresh = false) {
+  const shareUrl = unwrapOneDriveUrl(rootFolderId);
+  const workerUrl =
+    STUDIO_CONFIG.onedriveWorkerUrl || localStorage.getItem('studio_onedrive_worker_url') || '';
+  if (!workerUrl) {
+    throw new Error('Chưa cấu hình onedriveWorkerUrl trong config.js! Xem hướng dẫn tại onedrive-worker/README.md.');
+  }
+
+  if (!forceRefresh) {
+    const cached = getCachedAlbum(rootFolderId);
+    if (cached) return cached;
+  }
+
+  const endpoint = `${workerUrl.replace(/\/+$/, '')}?action=list&shareUrl=${encodeURIComponent(shareUrl)}`;
+  const res = await fetch(endpoint);
+  if (!res.ok) {
+    throw new Error(`Không thể kết nối Cloudflare Worker OneDrive (HTTP ${res.status}).`);
+  }
+  const data = await res.json();
+  if (data.status === 'error') {
+    throw new Error(data.message || 'Lỗi khi đọc thư mục OneDrive.');
+  }
+
+  const photos = (data.photos || []).map((file) => {
+    const urls = buildOneDriveUrls(file, shareUrl, workerUrl);
+    return {
+      id: file.id,
+      name: file.name,
+      baseName: stripExtension(file.name),
+      mimeType: file.mimeType,
+      size: file.size || 0,
+      folderId: file.folderId || 'root',
+      folderName: file.folderName || 'Ảnh chung',
+      width: file.width || 1200,
+      height: file.height || 800,
+      aspectRatio: (file.width && file.height) ? file.width / file.height : 1.5,
+      hasExactSize: Boolean(file.width && file.height),
+      thumbnailLink: '',
+      ...urls,
+    };
+  });
+
+  const result = {
+    folders: data.folders || [],
+    photos,
+    isFromCache: false,
+  };
+  setCachedAlbum(rootFolderId, result);
+  return result;
+}
+
 export function isVideoMimeOrName(mimeType, name) {
   const m = (mimeType || '').toLowerCase();
   if (m.startsWith('video/')) return true;
@@ -184,8 +266,11 @@ export function getCachedAlbum(rootFolderId) {
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.cacheVersion !== 3 || !Array.isArray(parsed.photos) || parsed.photos.length === 0) return null;
     // Tái tạo lại các URL và thuộc tính cho từng ảnh từ cache
+    const workerUrl = STUDIO_CONFIG.onedriveWorkerUrl || localStorage.getItem('studio_onedrive_worker_url') || '';
+    const isOd = isOneDriveUrl(rootFolderId);
+    const shareUrl = isOd ? unwrapOneDriveUrl(rootFolderId) : '';
     const photos = parsed.photos.map((p) => {
-      const urls = buildDriveUrls(p);
+      const urls = isOd && workerUrl ? buildOneDriveUrls(p, shareUrl, workerUrl) : buildDriveUrls(p);
       return {
         ...p,
         ...urls,
@@ -301,6 +386,9 @@ async function loadFromAppsScript(rootFolderId, appsScriptUrl, onProgress, force
  * @returns {Promise<{ folders: Array<{id, name, count}>, photos: Array, isFromCache?: boolean }>}
  */
 export async function loadDriveAlbum(rootFolderId, apiKey, onProgress, forceRefresh = false) {
+  if (isOneDriveUrl(rootFolderId)) {
+    return loadOneDriveAlbum(rootFolderId, forceRefresh);
+  }
   const safeProgress = typeof onProgress === 'function' ? onProgress : null;
   const activeKey = apiKey || localStorage.getItem('studio_drive_api_key') || '';
   const appsScriptUrl =
@@ -564,6 +652,11 @@ export function attachImageWithFallback(imgEl, primaryUrl, fallbacks = [], onLoa
 export function extractDriveFolderId(input) {
   if (!input) return '';
   const trimmed = input.trim();
+
+  // Hỗ trợ link OneDrive (1drv.ms, onedrive.live.com, sharepoint.com)
+  if (isOneDriveUrl(trimmed)) {
+    return /^od:/i.test(trimmed) ? trimmed : `od:${trimmed}`;
+  }
 
   // Định dạng /folders/<ID> (bao gồm /drive/folders/..., /drive/u/0/folders/...)
   const folderPathMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,})/);

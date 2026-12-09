@@ -5,11 +5,11 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.49';
-import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.49';
-import { FaceFilterEngine } from './face-filter.js?v=10.49';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.49';
-import { getAlbumViewStats } from './analytics.js?v=10.49';
+import { STUDIO_CONFIG } from '../config.js?v=10.50';
+import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.50';
+import { FaceFilterEngine } from './face-filter.js?v=10.50';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.50';
+import { getAlbumViewStats } from './analytics.js?v=10.50';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -863,7 +863,7 @@ export class AdminManager {
     const folderId = extractDriveFolderId(val);
 
     if (folderId) {
-      this.folderIdBadge.textContent = `ID: ${folderId}`;
+      this.folderIdBadge.textContent = folderId.startsWith('od:') ? 'OneDrive: Đã nhận diện link' : `ID: ${folderId}`;
       this.folderIdBadge.className = 'extracted-badge is-ok';
       this.folderIdBadge.classList.remove('hidden');
     } else if (val) {

@@ -14,6 +14,7 @@ export const STUDIO_CONFIG = {
 
   // URL Web App của Google Apps Script (xem file apps-script/Code.gs) để lưu đơn về Google Sheets
   // Nếu để trống, khách vẫn có thể xem tóm tắt, sao chép danh sách và tải báo cáo.
+  onedriveWorkerUrl: '', // URL Cloudflare Worker cho OneDrive (xem onedrive-worker/README.md)
   googleSheetsWebhookUrl: 'https://script.google.com/macros/s/AKfycbxUtpFfurm7cqCIqeXyR-OSbYTdG2wGrwJ0u46jJjUgpTBi86bHJzb5CsKMjnBxr0pd/exec',
 
   // Tài khoản đăng nhập trang Quản trị Studio (#admin)
