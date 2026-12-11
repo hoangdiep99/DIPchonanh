@@ -768,6 +768,9 @@ a {
   object-fit: cover;
   opacity: 0;
   transition: opacity 0.28s ease, transform 0.35s ease;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .photo-thumb.is-loaded {
