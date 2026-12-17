@@ -84,8 +84,8 @@ export const StorageManager = {
     if (!appsScriptUrl || !folderId) return null;
     try {
       const sep = appsScriptUrl.includes('?') ? '&' : '?';
-      const url = `${appsScriptUrl}${sep}action=get_sync&folderId=${encodeURIComponent(folderId)}`;
-      const res = await fetch(url);
+      const url = `${appsScriptUrl}${sep}action=get_sync&folderId=${encodeURIComponent(folderId)}&_t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) return null;
       const data = await res.json();
       if (data.status === 'success' && data.draft) {
@@ -130,13 +130,14 @@ export const StorageManager = {
         draft: draftObj,
       };
 
-      await fetch(appsScriptUrl, {
+      const res = await fetch(appsScriptUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(payload),
-        mode: 'no-cors',
       });
-      return true;
+      if (!res.ok) return false;
+      const json = await res.json().catch(() => null);
+      return Boolean(json && json.status === 'success');
     } catch (e) {
       console.warn('Không thể gửi bản nháp lên đám mây:', e);
       return false;
