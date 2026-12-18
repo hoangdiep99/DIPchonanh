@@ -1,16 +1,16 @@
 /**
  * Module điều phối chính của ứng dụng Studio Photo Selector
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.55';
-import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.55';
-import { GalleryGrid } from './gallery.js?v=10.55';
-import { LightboxModal } from './lightbox.js?v=10.55';
-import { StorageManager } from './storage.js?v=10.55';
-import { FaceFilterEngine } from './face-filter.js?v=10.55';
-import { ExportService } from './export.js?v=10.55';
-import { AdminManager } from './admin.js?v=10.55';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.55';
-import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.55';
+import { STUDIO_CONFIG } from '../config.js?v=10.56';
+import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.56';
+import { GalleryGrid } from './gallery.js?v=10.56';
+import { LightboxModal } from './lightbox.js?v=10.56';
+import { StorageManager } from './storage.js?v=10.56';
+import { FaceFilterEngine } from './face-filter.js?v=10.56';
+import { ExportService } from './export.js?v=10.56';
+import { AdminManager } from './admin.js?v=10.56';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.56';
+import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.56';
 
 class AppController {
   constructor() {
@@ -1223,8 +1223,7 @@ class AppController {
       if (this.cloudSyncDebounceTimer) clearTimeout(this.cloudSyncDebounceTimer);
       this.setCloudSyncStatus('syncing', 'Đang lưu đám mây...');
       this.cloudSyncDebounceTimer = setTimeout(async () => {
-        const ok = const ok = await StorageManager.saveCloudDraft(webhookUrl, this.folderId, this.clientName, this.selectionsMap);
-      if (ok) this.lastCloudUpdatedAt = Date.now();
+        const ok = await StorageManager.saveCloudDraft(webhookUrl, this.folderId, this.clientName, this.selectionsMap);
         this.setCloudSyncStatus(ok ? 'synced' : 'error', ok ? 'Đã đồng bộ' : 'Lỗi đồng bộ');
         if (ok) this.lastCloudUpdatedAt = Date.now();
       }, 350);
@@ -1349,7 +1348,8 @@ class AppController {
       (v) => v.selected || v.priority || v.tags?.length || v.note
     );
     if (webhookUrl && this.folderId && (this.lastLocalActionTime > this.lastCloudUpdatedAt || (this.lastCloudUpdatedAt === 0 && hasLocal))) {
-      await StorageManager.saveCloudDraft(webhookUrl, this.folderId, this.clientName, this.selectionsMap);
+      const ok = await StorageManager.saveCloudDraft(webhookUrl, this.folderId, this.clientName, this.selectionsMap);
+      if (ok) this.lastCloudUpdatedAt = Date.now();
     }
     this.setCloudSyncStatus('synced', 'Đã đồng bộ');
     if (showToastMsg) {
