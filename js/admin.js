@@ -5,11 +5,11 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.56';
-import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.56';
-import { FaceFilterEngine } from './face-filter.js?v=10.56';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.56';
-import { getAlbumViewStats } from './analytics.js?v=10.56';
+import { STUDIO_CONFIG } from '../config.js?v=10.57';
+import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.57';
+import { FaceFilterEngine } from './face-filter.js?v=10.57';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.57';
+import { getAlbumViewStats } from './analytics.js?v=10.57';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -158,7 +158,13 @@ export class AdminManager {
   async syncAdminHistoryToCloud(showFeedback = false) {
     const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
     if (!webhookUrl) {
-      if (showFeedback) alert('Chưa cấu hình Google Apps Script Webhook trong config.js!');
+      if (showFeedback) alert('Chưa cấu hình Backend URL trong config.js!');
+      return;
+    }
+
+    const token = this.getAdminToken();
+    if (!token) {
+      if (showFeedback) this.handleLogout();
       return;
     }
 
@@ -176,18 +182,73 @@ export class AdminManager {
       updatedAt: ts,
     }));
 
-    const payloadList = [...(Array.isArray(this.history) ? this.history : []), ...tombstones];
+    const activeList = Array.isArray(this.history) ? this.history : [];
+    const payloadList = [...activeList, ...tombstones];
 
     try {
-      await fetch(webhookUrl, {
+      const resp = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'save_admin_history',
-          adminToken: this.getAdminToken(),
+          adminToken: token,
           history: payloadList,
         }),
       });
+      const resJson = await resp.json().catch(() => null);
+      if (resJson && resJson.status === 'unauthorized') {
+        // Token cũ từ Apps Script không hợp lệ trên Cloudflare -> yêu cầu đăng nhập lại để cấp token mới (giữ nguyên 100% album trên máy)
+        this.handleLogout();
+        if (this.loginErrorMsg) {
+          this.loginErrorMsg.textContent = 'Phiên đăng nhập đã nâng cấp lên Cloudflare. Vui lòng nhập lại mật khẩu 1 lần để đồng bộ!';
+          this.loginErrorMsg.classList.remove('hidden');
+        }
+        return;
+      }
+
+      // Khi bấm Lưu đồng bộ (hoặc tự đẩy lần đầu), đồng bộ luôn dữ liệu cụm khuôn mặt AI & ảnh bìa đã lưu sẵn trên trình duyệt lên Cloudflare R2/D1
+      for (const item of activeList) {
+        if (!item || !item.folderId) continue;
+        try {
+          const clusterRaw =
+            localStorage.getItem(`studio_clusters_${item.folderId}`) ||
+            (item.slug ? localStorage.getItem(`studio_clusters_${item.slug}`) : null);
+          if (clusterRaw) {
+            const clusters = JSON.parse(clusterRaw);
+            if (Array.isArray(clusters) && clusters.length > 0) {
+              fetch(webhookUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                  action: 'save_clusters',
+                  adminToken: token,
+                  folderId: item.folderId,
+                  slug: item.slug || '',
+                  clusters,
+                }),
+              }).catch(() => {});
+            }
+          }
+          const draftRaw = localStorage.getItem(`studio_select_${item.folderId}`);
+          if (draftRaw && showFeedback) {
+            const draft = JSON.parse(draftRaw);
+            if (draft && Object.keys(draft).length > 0) {
+              fetch(webhookUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                  action: 'save_sync',
+                  folderId: item.folderId,
+                  clientName: item.client || '',
+                  updatedAt: Date.now(),
+                  draft,
+                }),
+              }).catch(() => {});
+            }
+          }
+        } catch (_) {}
+      }
+
       if (showFeedback && this.btnSaveCloud) {
         this.btnSaveCloud.textContent = '✅ Đã lưu Cloud';
         setTimeout(() => {
@@ -214,7 +275,7 @@ export class AdminManager {
   async syncAdminHistoryFromCloud(showToast = false) {
     const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
     if (!webhookUrl) {
-      if (showToast) alert('Chưa cấu hình Google Apps Script Webhook trong config.js!');
+      if (showToast) alert('Chưa cấu hình Backend URL trong config.js!');
       return;
     }
 
@@ -229,27 +290,63 @@ export class AdminManager {
       const resp = await fetch(`${webhookUrl}?action=get_admin_history&adminToken=${encodeURIComponent(token)}&_t=${Date.now()}`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
+
+      if (data && data.status === 'unauthorized') {
+        // Token cũ không khớp với Cloudflare D1 -> mở lại khung đăng nhập (giữ nguyên toàn bộ album local!)
+        this.handleLogout();
+        if (this.loginErrorMsg) {
+          this.loginErrorMsg.textContent = 'Hệ thống vừa nâng cấp lên Cloudflare. Vui lòng nhập mật khẩu 1 lần để đồng bộ tất cả album!';
+          this.loginErrorMsg.classList.remove('hidden');
+        }
+        return;
+      }
+
       if (data && data.status === 'success' && Array.isArray(data.history) && data.history.length > 0) {
-        const cloudDeletedMap = {};
+        const cloudDeletedMap = { ...this.loadDeletedMap() };
         const cloudActive = [];
+        const cloudKeys = new Set();
 
         for (const entry of data.history) {
           if (!entry) continue;
+          const fKey = (entry.folderId || '').toString().toLowerCase().trim();
+          const sKey = (entry.slug || '').toString().toLowerCase().trim();
           if (entry.__deleted) {
-            const k = (entry.key || entry.folderId || entry.slug || '').toString().toLowerCase().trim();
+            const k = (entry.key || fKey || sKey).toLowerCase().trim();
             if (k) cloudDeletedMap[k] = entry.updatedAt || Date.now();
-          } else if (entry.folderId || entry.slug) {
+          } else if (fKey || sKey) {
             cloudActive.push(entry);
+            if (fKey) cloudKeys.add(fKey);
+            if (sKey) cloudKeys.add(sKey);
           }
         }
 
-        // Đám mây là nguồn chuẩn duy nhất: đồng bộ chính xác danh sách (kể cả các mục đã xóa từ thiết bị khác)
-        this.history = cloudActive.slice(0, 50);
+        // Hợp nhất thông minh: giữ lại cả các album đang có trên trình duyệt này nhưng chưa từng đẩy lên Cloud (trừ mục đã xóa)
+        let hasUnsyncedLocal = false;
+        const merged = [...cloudActive];
+        for (const localItem of this.history || []) {
+          if (!localItem) continue;
+          const lf = (localItem.folderId || '').toString().toLowerCase().trim();
+          const ls = (localItem.slug || '').toString().toLowerCase().trim();
+          const isDel = (lf && cloudDeletedMap[lf]) || (ls && cloudDeletedMap[ls]);
+          const inCloud = (lf && cloudKeys.has(lf)) || (ls && cloudKeys.has(ls));
+          if (!isDel && !inCloud && (lf || ls)) {
+            merged.push(localItem);
+            if (lf) cloudKeys.add(lf);
+            if (ls) cloudKeys.add(ls);
+            hasUnsyncedLocal = true;
+          }
+        }
+
+        this.history = merged.slice(0, 80);
         this.saveDeletedMap(cloudDeletedMap);
         try {
           localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(this.history));
         } catch {}
         this.renderHistory();
+
+        if (hasUnsyncedLocal) {
+          this.syncAdminHistoryToCloud(false);
+        }
 
         if (showToast && this.btnSyncCloud) {
           this.btnSyncCloud.textContent = '✅ Đã đồng bộ';
@@ -271,17 +368,9 @@ export class AdminManager {
       }
     } catch (err) {
       console.warn('Lỗi khi tải lịch sử admin từ Cloud:', err);
-      if (this.history.length > 0) {
-        this.syncAdminHistoryToCloud(false);
-      }
       if (showToast && this.btnSyncCloud) {
-        this.btnSyncCloud.textContent = '⚠️ Lỗi đồng bộ';
-        setTimeout(() => {
-          if (this.btnSyncCloud) {
-            this.btnSyncCloud.textContent = '☁️ Đồng bộ Cloud';
-            this.btnSyncCloud.disabled = false;
-          }
-        }, 2000);
+        this.btnSyncCloud.textContent = '☁️ Tải từ Cloud';
+        this.btnSyncCloud.disabled = false;
       }
     }
   }
