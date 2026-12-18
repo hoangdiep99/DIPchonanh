@@ -113,10 +113,10 @@ export function buildDriveUrls(file) {
     isVideo,
     videoPreviewUrl: isVideo ? `https://drive.google.com/file/d/${id}/preview` : '',
     // Cấp 1: Quét AI (ưu tiên lh3 trực tiếp để hỗ trợ CORS canvas mượt hơn, có fallback)
-    aiUrl: `https://lh3.googleusercontent.com/d/${id}=w400`,
+    aiUrl: `https://lh3.googleusercontent.com/d/${id}=w800`,
     aiFallbacks: [
-      resizedThumb(400),
-      `https://drive.google.com/thumbnail?id=${id}&sz=w400`,
+      resizedThumb(800),
+      `https://drive.google.com/thumbnail?id=${id}&sz=w800`,
     ].filter(Boolean),
 
     // Cấp 2: Lưới hiển thị (sz=w800)

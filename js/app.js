@@ -1,16 +1,16 @@
 /**
  * Module điều phối chính của ứng dụng Studio Photo Selector
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.54';
-import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.54';
-import { GalleryGrid } from './gallery.js?v=10.54';
-import { LightboxModal } from './lightbox.js?v=10.54';
-import { StorageManager } from './storage.js?v=10.54';
-import { FaceFilterEngine } from './face-filter.js?v=10.54';
-import { ExportService } from './export.js?v=10.54';
-import { AdminManager } from './admin.js?v=10.54';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.54';
-import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.54';
+import { STUDIO_CONFIG } from '../config.js?v=10.55';
+import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.55';
+import { GalleryGrid } from './gallery.js?v=10.55';
+import { LightboxModal } from './lightbox.js?v=10.55';
+import { StorageManager } from './storage.js?v=10.55';
+import { FaceFilterEngine } from './face-filter.js?v=10.55';
+import { ExportService } from './export.js?v=10.55';
+import { AdminManager } from './admin.js?v=10.55';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.55';
+import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.55';
 
 class AppController {
   constructor() {
@@ -2158,8 +2158,7 @@ class AppController {
       this.showToast('☁️ Đang đồng bộ cụm người lên đám mây...', 'info');
       await fetch(webhookUrl, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'save_clusters',
           adminToken: this.getAdminToken(),
@@ -2236,8 +2235,7 @@ class AppController {
     if (webhookUrl && (slug || this.folderId)) {
       fetch(webhookUrl, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'save_clusters',
           adminToken: this.getAdminToken(),
@@ -2791,8 +2789,7 @@ class AppController {
     try {
       await fetch(webhookUrl, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'save_quality',
           adminToken: this.getAdminToken(),
@@ -3662,8 +3659,7 @@ class AppController {
     if (webhook && this.folderId) {
       fetch(webhook, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'save_cover',
           adminToken: this.getAdminToken(),

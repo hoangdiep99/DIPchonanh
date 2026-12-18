@@ -5,11 +5,11 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.54';
-import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.54';
-import { FaceFilterEngine } from './face-filter.js?v=10.54';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.54';
-import { getAlbumViewStats } from './analytics.js?v=10.54';
+import { STUDIO_CONFIG } from '../config.js?v=10.55';
+import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.55';
+import { FaceFilterEngine } from './face-filter.js?v=10.55';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.55';
+import { getAlbumViewStats } from './analytics.js?v=10.55';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -181,8 +181,7 @@ export class AdminManager {
     try {
       await fetch(webhookUrl, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'save_admin_history',
           adminToken: this.getAdminToken(),
@@ -1023,8 +1022,7 @@ export class AdminManager {
       try {
         fetch(webhookUrl, {
           method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             action: 'save_album',
           adminToken: this.getAdminToken(),
@@ -1187,8 +1185,7 @@ export class AdminManager {
       if (webhookUrl) {
         fetch(webhookUrl, {
           method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             action: 'save_clusters',
           adminToken: this.getAdminToken(),
@@ -1219,8 +1216,7 @@ export class AdminManager {
           if (webhookUrl) {
             fetch(webhookUrl, {
               method: 'POST',
-              mode: 'no-cors',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
               body: JSON.stringify({
                 action: 'save_quality',
           adminToken: this.getAdminToken(),
@@ -1252,7 +1248,37 @@ export class AdminManager {
     }
   }
 
+  persistAdminClusters(clusters, slug) {
+    const folderId = this.currentScanningFolderId || extractDriveFolderId(this.driveInput?.value || '');
+    if (folderId) {
+      localStorage.setItem(`studio_clusters_${folderId}`, JSON.stringify(clusters));
+    }
+    if (slug) {
+      localStorage.setItem(`studio_clusters_${slug}`, JSON.stringify(clusters));
+    }
+    const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+    if (webhookUrl && (folderId || slug)) {
+      fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'save_clusters',
+          adminToken: this.getAdminToken(),
+          folderId,
+          slug,
+          clusters,
+        }),
+      }).catch(() => {});
+    }
+    this.renderHistory();
+  }
+
   renderScanSuccess(clusters, slug, qualitySummary = null) {
+    this.lastScannedClusters = clusters;
+    this.lastScannedSlug = slug;
+    this.lastQualitySummary = qualitySummary;
+    if (!this.selectedMergeIds) this.selectedMergeIds = new Set();
+
     if (this.scanBar) this.scanBar.style.width = '100%';
     if (this.scanPercent) this.scanPercent.textContent = '100%';
     if (this.scanBadge) {
@@ -1278,16 +1304,96 @@ export class AdminManager {
       this.scanStatusText.textContent = `🎉 Hoàn tất nhận diện! Tìm thấy ${clusters.length} nhân vật${qualityText}.`;
     }
     if (this.scanResultRow) this.scanResultRow.classList.remove('hidden');
+
     if (this.scanChipsList) {
       this.scanChipsList.innerHTML = '';
+
+      // Thanh công cụ Gộp người trùng & Đổi tên
+      if (clusters.length >= 1) {
+        const toolRow = document.createElement('div');
+        toolRow.style.cssText = 'width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;';
+
+        if (clusters.length >= 2) {
+          const toggleMergeBtn = document.createElement('button');
+          toggleMergeBtn.type = 'button';
+          toggleMergeBtn.className = 'btn btn-secondary btn-sm';
+          toggleMergeBtn.style.cssText = 'font-size:11.5px;padding:4px 10px;border-radius:999px;';
+          toggleMergeBtn.textContent = this.isMergeMode ? '✕ Hủy chế độ gộp' : '🔗 Gộp người trùng (nhiều trang phục/góc)';
+          toggleMergeBtn.addEventListener('click', () => {
+            this.isMergeMode = !this.isMergeMode;
+            this.selectedMergeIds.clear();
+            this.renderScanSuccess(this.lastScannedClusters, this.lastScannedSlug, this.lastQualitySummary);
+          });
+          toolRow.appendChild(toggleMergeBtn);
+        }
+
+        if (this.isMergeMode && this.selectedMergeIds.size >= 2) {
+          const confirmMergeBtn = document.createElement('button');
+          confirmMergeBtn.type = 'button';
+          confirmMergeBtn.className = 'btn btn-primary btn-sm';
+          confirmMergeBtn.style.cssText = 'font-size:11.5px;padding:4px 12px;border-radius:999px;background:#0284c7;border-color:#0284c7;';
+          confirmMergeBtn.textContent = `✓ Gộp ${this.selectedMergeIds.size} mục đã chọn thành 1 người`;
+          confirmMergeBtn.addEventListener('click', () => {
+            const chosen = clusters.filter((c) => this.selectedMergeIds.has(c.id));
+            const rest = clusters.filter((c) => !this.selectedMergeIds.has(c.id));
+            if (chosen.length >= 2) {
+              const primary = chosen[0];
+              const mergedPhotoSet = new Set();
+              for (const item of chosen) {
+                for (const pid of item.photoIds || []) mergedPhotoSet.add(pid);
+              }
+              const mergedCluster = {
+                ...primary,
+                photoIds: Array.from(mergedPhotoSet),
+                photoCount: mergedPhotoSet.size,
+              };
+              const nextClusters = [mergedCluster, ...rest].sort((a, b) => (b.photoCount || 0) - (a.photoCount || 0));
+              nextClusters.forEach((c, i) => {
+                if (/^Người \d+$/.test(c.label || '')) c.label = `Người ${i + 1}`;
+              });
+              this.isMergeMode = false;
+              this.selectedMergeIds.clear();
+              this.persistAdminClusters(nextClusters, slug);
+              this.renderScanSuccess(nextClusters, slug, qualitySummary);
+            }
+          });
+          toolRow.appendChild(confirmMergeBtn);
+        } else {
+          const hint = document.createElement('span');
+          hint.style.cssText = 'font-size:11px;color:#64748b;';
+          hint.textContent = this.isMergeMode
+            ? '👆 Chạm chọn từ 2 hình mặt trở lên của cùng 1 người rồi bấm Gộp'
+            : '💡 Bấm vào tên nhân vật để đổi tên (VD: Cô dâu, Chú rể)';
+          toolRow.appendChild(hint);
+        }
+
+        this.scanChipsList.appendChild(toolRow);
+      }
+
       for (const c of clusters) {
+        const isPicked = this.isMergeMode && this.selectedMergeIds.has(c.id);
         const chip = document.createElement('div');
-        chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;background:#fff;border:1px solid #cbd5e1;border-radius:20px;font-size:12px;';
+        chip.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;background:${isPicked ? '#e0f2fe' : '#fff'};border:1.5px solid ${isPicked ? '#0284c7' : '#cbd5e1'};border-radius:20px;font-size:12px;cursor:pointer;transition:all 0.15s;`;
+        chip.title = this.isMergeMode ? 'Chạm để chọn gộp người này' : 'Chạm để đổi tên nhân vật này';
         chip.innerHTML = `
-          <img src="${c.avatarUrl}" style="width:24px;height:24px;border-radius:50%;object-fit:cover;" alt="${c.label}">
-          <strong>${c.label}</strong>
+          <img src="${c.avatarUrl}" style="width:26px;height:26px;border-radius:50%;object-fit:cover;" alt="${c.label}">
+          <strong>${isPicked ? '✓ ' : ''}${c.label}</strong>
           <span style="color:#64748b;font-size:11px;">(${c.photoCount} ảnh)</span>
         `;
+        chip.addEventListener('click', () => {
+          if (this.isMergeMode) {
+            if (this.selectedMergeIds.has(c.id)) this.selectedMergeIds.delete(c.id);
+            else this.selectedMergeIds.add(c.id);
+            this.renderScanSuccess(this.lastScannedClusters, this.lastScannedSlug, this.lastQualitySummary);
+          } else {
+            const newName = prompt('Đặt tên cho nhân vật này (VD: Cô dâu, Chú rể):', c.label);
+            if (newName && newName.trim()) {
+              c.label = newName.trim();
+              this.persistAdminClusters(clusters, slug);
+              this.renderScanSuccess(clusters, slug, qualitySummary);
+            }
+          }
+        });
         this.scanChipsList.appendChild(chip);
       }
     }

@@ -5,14 +5,17 @@
  */
 
 const DB_NAME = 'StudioPhotoSelectorDB';
-const DB_VERSION = 1;
-const STORE_FACE_VECTORS = 'face_vectors';
+const DB_VERSION = 2;
+const STORE_FACE_VECTORS = 'face_vectors_v2';
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (e) => {
       const db = e.target.result;
+      if (db.objectStoreNames.contains('face_vectors')) {
+        db.deleteObjectStore('face_vectors');
+      }
       if (!db.objectStoreNames.contains(STORE_FACE_VECTORS)) {
         db.createObjectStore(STORE_FACE_VECTORS, { keyPath: 'id' });
       }

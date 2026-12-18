@@ -14,8 +14,8 @@ export const STUDIO_CONFIG = {
 
   // URL Web App của Google Apps Script (xem file apps-script/Code.gs) để lưu đơn về Google Sheets
   // Nếu để trống, khách vẫn có thể xem tóm tắt, sao chép danh sách và tải báo cáo.
-  onedriveWorkerUrl: '', // URL Cloudflare Worker cho OneDrive (xem onedrive-worker/README.md)
-  googleSheetsWebhookUrl: 'https://script.google.com/macros/s/AKfycbyUImqKSYkIqT8Iw0FkGL1lZ--tmb2zFo0M8skwT3BoRGYj7_qiIoU8ySRwdictK2HD/exec',
+  onedriveWorkerUrl: 'https://dipchonanh-api.diephoang1295-801.workers.dev/', // URL Cloudflare Worker cho OneDrive (xem onedrive-worker/README.md)
+  googleSheetsWebhookUrl: 'https://dipchonanh-api.diephoang1295-801.workers.dev/',
 
   // Tài khoản đăng nhập trang Quản trị Studio (#admin)
   // Mật khẩu được lưu & xác thực bí mật 100% trên Google Apps Script (không lưu công khai trên GitHub)
@@ -86,9 +86,9 @@ export const STUDIO_CONFIG = {
     // Số ảnh quét mỗi lượt (batch) để tránh đơ giao diện điện thoại
     batchSize: 6,
     // Ngưỡng tương đồng mặc định (0.0 - 1.0). Khuyến nghị 0.50 - 0.58 cho ảnh cưới/chân dung
-    defaultThreshold: 0.60,
+    defaultThreshold: 0.54,
     // Ngưỡng gom cụm nhân vật khi quét album (giữ thấp để không tách 1 người thành nhiều nhóm)
-    clusterThreshold: 0.52,
+    clusterThreshold: 0.48,
   },
   // AI lọc ảnh lỗi (mờ / nhắm mắt / ảnh chụp liên tiếp giống nhau)
   qualityAI: {

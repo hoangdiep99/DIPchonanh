@@ -8,8 +8,8 @@
  *    3. Quét tuần tự theo lô (batchSize=6 ảnh thumbnail w400) để chống lag UI.
  *    4. Tính Cosine Similarity / human.match.similarity, lọc ảnh khớp và lưu cache IndexedDB.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.54';
-import { StorageManager } from './storage.js?v=10.54';
+import { STUDIO_CONFIG } from '../config.js?v=10.55';
+import { StorageManager } from './storage.js?v=10.55';
 
 const PhotoEyeMath = {
   // Eye Aspect Ratio: (|p2-p6| + |p3-p5|) / (2|p1-p4|) — mắt mở ~0.25-0.35, nhắm < 0.18
@@ -85,7 +85,7 @@ export class FaceFilterEngine {
             detector: {
               rotation: true,
               maxDetected: 10,
-              minConfidence: 0.35,
+              minConfidence: 0.48,
               return: true,
             },
             mesh: { enabled: true },
@@ -209,15 +209,55 @@ export class FaceFilterEngine {
         if (f.tensor && typeof f.tensor.dispose === 'function') f.tensor.dispose();
       } catch (e) {}
       if (!f.embedding || f.embedding.length === 0) continue;
+      const box = Array.isArray(f.box) ? Array.from(f.box) : [f.box?.x || 0, f.box?.y || 0, f.box?.width || 0, f.box?.height || 0];
+      const w = box[2] || 0;
+      const h = box[3] || 0;
+      const score = f.faceScore || f.boxScore || f.score || 0.85;
+      // Loại bỏ các vùng nhận diện nhiễu quá nhỏ hoặc mờ nhòe ở hậu cảnh (tránh đẻ ra "người lạ" ảo)
+      if (Math.min(w, h) < 26 || score < 0.48) continue;
+
       const earL = PhotoEyeMath.ear(f.mesh, [33, 160, 158, 133, 153, 144]);
       const earR = PhotoEyeMath.ear(f.mesh, [362, 385, 387, 263, 373, 380]);
       out.push({
-        box: Array.isArray(f.box) ? Array.from(f.box) : f.box,
+        box,
+        score: Math.round(score * 1000) / 1000,
         embedding: Array.from(f.embedding),
         eyes: earL != null && earR != null ? [Math.round(earL * 1000) / 1000, Math.round(earR * 1000) / 1000] : null,
       });
     }
     return out;
+  }
+
+  normalizeVector(vec) {
+    let norm = 0;
+    for (let i = 0; i < vec.length; i++) norm += vec[i] * vec[i];
+    norm = Math.sqrt(norm);
+    if (!norm) return Array.from(vec);
+    const out = new Array(vec.length);
+    for (let i = 0; i < vec.length; i++) out[i] = vec[i] / norm;
+    return out;
+  }
+
+  recomputeClusterCentroid(cluster) {
+    const members = cluster.members || [];
+    if (members.length === 0) return;
+    const dim = members[0].embedding.length;
+    const sum = new Array(dim).fill(0);
+    for (const m of members) {
+      const w = Math.max(0.25, m.qualityWeight || 1);
+      const emb = this.normalizeVector(m.embedding);
+      for (let i = 0; i < dim; i++) sum[i] += emb[i] * w;
+    }
+    cluster.representativeEmbedding = this.normalizeVector(sum);
+  }
+
+  clusterSimilarity(itemEmb, cluster) {
+    let best = this.cosineSimilarity(itemEmb, cluster.representativeEmbedding);
+    for (const ex of cluster.exemplars || []) {
+      const s = this.cosineSimilarity(itemEmb, ex) * 0.985;
+      if (s > best) best = s;
+    }
+    return best;
   }
 
   /**
@@ -442,6 +482,8 @@ export class FaceFilterEngine {
                 photoId: p.id,
                 photo: p,
                 box: f.box,
+                score: f.score || 0.85,
+                eyes: f.eyes || null,
                 embedding: f.embedding,
               });
             }
@@ -502,6 +544,8 @@ export class FaceFilterEngine {
                     photoId: photo.id,
                     photo: photo,
                     box: f.box,
+                    score: f.score || 0.85,
+                    eyes: f.eyes || null,
                     embedding: f.embedding,
                   });
                 }
@@ -542,15 +586,31 @@ export class FaceFilterEngine {
         msg: 'Đang gom cụm và phân loại các khuôn mặt...'
       });
 
-      // 3. Thuật toán gom cụm khuôn mặt (Agglomerative Face Clustering)
-      const clusters = [];
-
+      // 3. Thuật toán gom cụm đa góc chụp & đa trang phục (Quality-Seeded Multi-Prototype + Cannot-Link Merge)
+      let maxAlbumFaceArea = 1;
       for (const item of allDetected) {
+        const b = Array.isArray(item.box) ? item.box : [0, 0, item.box?.width || 0, item.box?.height || 0];
+        const area = (b[2] || 0) * (b[3] || 0);
+        if (area > maxAlbumFaceArea) maxAlbumFaceArea = area;
+        const eyeBonus = item.eyes && item.eyes[0] > 0.19 && item.eyes[1] > 0.19 ? 1.15 : 0.95;
+        item.faceArea = area;
+        item.qualityWeight = Math.sqrt(Math.max(1, area)) * (item.score || 0.85) * eyeBonus;
+      }
+
+      // Ưu tiên mặt rõ nét, cận cảnh, mở mắt chính diện làm hạt giống gốc trước
+      const sortedFaces = [...allDetected].sort((a, b) => b.qualityWeight - a.qualityWeight);
+      let clusters = [];
+
+      for (const item of sortedFaces) {
+        const normEmb = this.normalizeVector(item.embedding);
         let bestCluster = null;
         let maxSim = 0;
 
         for (const cluster of clusters) {
-          const sim = this.cosineSimilarity(item.embedding, cluster.representativeEmbedding);
+          // Ràng buộc vật lý (Cannot-Link): 2 khuôn mặt cùng xuất hiện trong 1 bức ảnh chắc chắn là 2 người khác nhau!
+          if (cluster.photoIds.has(item.photoId)) continue;
+
+          const sim = this.clusterSimilarity(normEmb, cluster);
           if (sim >= threshold && sim > maxSim) {
             maxSim = sim;
             bestCluster = cluster;
@@ -560,18 +620,108 @@ export class FaceFilterEngine {
         if (bestCluster) {
           bestCluster.photoIds.add(item.photoId);
           bestCluster.members.push(item);
+          this.recomputeClusterCentroid(bestCluster);
+
+          // Lưu tối đa 8 góc mặt đại diện khác nhau (chính diện, nghiêng trái, nghiêng phải, cười, đổi ánh sáng/trang phục)
+          if (bestCluster.exemplars.length < 8) {
+            let maxExSim = 0;
+            for (const ex of bestCluster.exemplars) {
+              const s = this.cosineSimilarity(normEmb, ex);
+              if (s > maxExSim) maxExSim = s;
+            }
+            if (maxExSim < 0.84) {
+              bestCluster.exemplars.push(normEmb);
+            }
+          }
         } else {
-          // Tạo cụm người mới
           clusters.push({
             id: `person_${clusters.length + 1}`,
             label: `Người ${clusters.length + 1}`,
             avatarUrl: item.photo.aiUrl,
-            representativeEmbedding: item.embedding,
+            representativeEmbedding: normEmb,
+            exemplars: [normEmb],
             box: item.box,
+            maxMemberArea: item.faceArea || 0,
             photoIds: new Set([item.photoId]),
             members: [item],
           });
         }
+      }
+
+      // Bước 3b: Gom gộp đa vòng (Multi-Pass Merge) nối các cụm của cùng 1 người khi thay trang phục / đổi góc chụp
+      const mergeCentroidThresh = Math.max(0.42, threshold - 0.05);
+      const mergeExemplarThresh = Math.max(0.48, threshold + 0.01);
+      let mergedAny = true;
+      while (mergedAny && clusters.length > 1) {
+        mergedAny = false;
+        let bestPair = null;
+        let bestScore = -1;
+
+        for (let i = 0; i < clusters.length; i++) {
+          for (let j = i + 1; j < clusters.length; j++) {
+            const cA = clusters[i];
+            const cB = clusters[j];
+
+            // Kiểm tra Cannot-Link: Nếu A và B từng đứng chung trong cùng 1 tấm ảnh -> Tuyệt đối không gộp (VD: Cô dâu & Chú rể)
+            let coOccur = false;
+            const [smaller, larger] = cA.photoIds.size <= cB.photoIds.size ? [cA, cB] : [cB, cA];
+            for (const pid of smaller.photoIds) {
+              if (larger.photoIds.has(pid)) {
+                coOccur = true;
+                break;
+              }
+            }
+            if (coOccur) continue;
+
+            const cSim = this.cosineSimilarity(cA.representativeEmbedding, cB.representativeEmbedding);
+            let maxPairSim = cSim;
+            for (const exA of cA.exemplars) {
+              for (const exB of cB.exemplars) {
+                const s = this.cosineSimilarity(exA, exB);
+                if (s > maxPairSim) maxPairSim = s;
+              }
+            }
+
+            if (cSim >= mergeCentroidThresh || (maxPairSim >= mergeExemplarThresh && cSim >= mergeCentroidThresh - 0.07)) {
+              const combinedScore = cSim * 0.6 + maxPairSim * 0.4;
+              if (combinedScore > bestScore) {
+                bestScore = combinedScore;
+                bestPair = [i, j];
+              }
+            }
+          }
+        }
+
+        if (bestPair) {
+          const [i, j] = bestPair;
+          const target = clusters[i];
+          const source = clusters[j];
+          for (const pid of source.photoIds) target.photoIds.add(pid);
+          target.members.push(...source.members);
+          if ((source.maxMemberArea || 0) > (target.maxMemberArea || 0)) {
+            target.maxMemberArea = source.maxMemberArea;
+          }
+          this.recomputeClusterCentroid(target);
+          for (const ex of source.exemplars) {
+            if (target.exemplars.length >= 8) break;
+            let maxExSim = 0;
+            for (const tex of target.exemplars) {
+              const s = this.cosineSimilarity(ex, tex);
+              if (s > maxExSim) maxExSim = s;
+            }
+            if (maxExSim < 0.84) target.exemplars.push(ex);
+          }
+          clusters.splice(j, 1);
+          mergedAny = true;
+        }
+      }
+
+      // Lọc bỏ nhiễu hậu cảnh chỉ xuất hiện đúng 1 ảnh với mặt quá bé trong album lớn (>= 15 ảnh)
+      if (photos.length >= 15 && clusters.length > 1) {
+        const filtered = clusters.filter(
+          (c) => c.photoIds.size >= 2 || (c.maxMemberArea || 0) >= maxAlbumFaceArea * 0.16
+        );
+        if (filtered.length > 0) clusters = filtered;
       }
 
       // Sắp xếp các cụm người theo số lượng ảnh xuất hiện nhiều nhất lên đầu
