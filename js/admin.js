@@ -5,11 +5,12 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.58';
-import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.58';
-import { FaceFilterEngine } from './face-filter.js?v=10.58';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.58';
-import { getAlbumViewStats } from './analytics.js?v=10.58';
+import { STUDIO_CONFIG } from '../config.js?v=10.59';
+import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.59';
+import { FaceFilterEngine } from './face-filter.js?v=10.59';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.59';
+import { StorageManager } from './storage.js?v=10.59';
+import { getAlbumViewStats } from './analytics.js?v=10.59';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -1158,7 +1159,20 @@ export class AdminManager {
     if (this.scanChipsList) this.scanChipsList.innerHTML = '';
 
     // Kiểm tra xem đã có cache sẵn chưa (nếu không bấm quét lại)
-    const existingCache = localStorage.getItem(`studio_clusters_${folderId}`) || (slug ? localStorage.getItem(`studio_clusters_${slug}`) : null);
+    let existingCache = localStorage.getItem(`studio_clusters_${folderId}`) || (slug ? localStorage.getItem(`studio_clusters_${slug}`) : null);
+    if (!existingCache && !force) {
+      const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+      if (webhookUrl) {
+        try {
+          const r = await fetch(`${webhookUrl}?action=get_clusters&slug=${encodeURIComponent(slug || '')}&folderId=${encodeURIComponent(folderId)}`);
+          const j = await r.json();
+          if (j && j.status === 'success' && Array.isArray(j.clusters) && j.clusters.length > 0) {
+            this.renderScanSuccess(j.clusters, slug);
+            return;
+          }
+        } catch (_) {}
+      }
+    }
     if (existingCache && !force) {
       try {
         const clusters = JSON.parse(existingCache);
@@ -1274,9 +1288,12 @@ export class AdminManager {
         photoIds: Array.from(c.photoIds),
       }));
 
-      localStorage.setItem(`studio_clusters_${folderId}`, JSON.stringify(clusterData));
-      if (slug) {
-        localStorage.setItem(`studio_clusters_${slug}`, JSON.stringify(clusterData));
+      StorageManager.safeSetItem(`studio_clusters_${folderId || slug}`, JSON.stringify(clusterData));
+      const histItem = this.history.find((h) => h.folderId === folderId || (slug && h.slug === slug));
+      if (histItem) {
+        histItem.faceCount = clusterData.length;
+        StorageManager.safeSetItem(ADMIN_STORAGE_KEY, JSON.stringify(this.history));
+        this.syncAdminHistoryToCloud(false);
       }
 
       // Đẩy lên Webhook đám mây để mọi thiết bị của khách mở lên đều có ngay
@@ -1349,11 +1366,11 @@ export class AdminManager {
 
   persistAdminClusters(clusters, slug) {
     const folderId = this.currentScanningFolderId || extractDriveFolderId(this.driveInput?.value || '');
-    if (folderId) {
-      localStorage.setItem(`studio_clusters_${folderId}`, JSON.stringify(clusters));
-    }
-    if (slug) {
-      localStorage.setItem(`studio_clusters_${slug}`, JSON.stringify(clusters));
+    StorageManager.safeSetItem(`studio_clusters_${folderId || slug}`, JSON.stringify(clusters));
+    const histItem = this.history.find((h) => h.folderId === folderId || (slug && h.slug === slug));
+    if (histItem) {
+      histItem.faceCount = clusters.length;
+      StorageManager.safeSetItem(ADMIN_STORAGE_KEY, JSON.stringify(this.history));
     }
     const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
     if (webhookUrl && (folderId || slug)) {
@@ -1566,6 +1583,9 @@ export class AdminManager {
         }
       } catch (e) {}
 
+      if (!aiStatusHtml && item.faceCount > 0) {
+        aiStatusHtml = `<button type="button" data-action="manage-faces" style="border:none;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;" title="Bấm để tải & quản lý nhân vật từ Cloudflare R2">👥 ${item.faceCount} người</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:2px 7px;color:#0284c7;background:#e0f2fe;border-radius:10px;margin-left:4px;font-weight:600;" title="Làm mới danh sách file trên Drive & quét lại AI từ đầu">🔄 Quét lại AI</button>`;
+      }
       if (!aiStatusHtml) {
         aiStatusHtml = `<button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:1px 6px;color:#0284c7;background:#e0f2fe;border-radius:8px;margin-left:4px;" title="Chạy AI nhận diện khuôn mặt cho album này">⚡ Quét AI</button>`;
       }

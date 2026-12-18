@@ -8,8 +8,8 @@
  *    3. Quét tuần tự theo lô (batchSize=6 ảnh thumbnail w400) để chống lag UI.
  *    4. Tính Cosine Similarity / human.match.similarity, lọc ảnh khớp và lưu cache IndexedDB.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.58';
-import { StorageManager } from './storage.js?v=10.58';
+import { STUDIO_CONFIG } from '../config.js?v=10.59';
+import { StorageManager } from './storage.js?v=10.59';
 
 const PhotoEyeMath = {
   // Eye Aspect Ratio: (|p2-p6| + |p3-p5|) / (2|p1-p4|) — mắt mở ~0.25-0.35, nhắm < 0.18
@@ -148,7 +148,7 @@ export class FaceFilterEngine {
   /**
    * Cắt ảnh đại diện cận cảnh khuôn mặt (Face Crop) từ ảnh gốc theo bounding box
    */
-  async cropFaceAvatar(photoUrl, box, size = 160) {
+  async cropFaceAvatar(photoUrl, box, size = 96) {
     if (!box || !photoUrl) return photoUrl;
     try {
       const img = await this.loadImageElement(photoUrl);
@@ -170,7 +170,7 @@ export class FaceFilterEngine {
       const cropH = Math.min(img.naturalHeight - cropY, h + marginY * 2);
 
       ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, size, size);
-      return canvas.toDataURL('image/jpeg', 0.88);
+      return canvas.toDataURL('image/jpeg', 0.76);
     } catch (e) {
       console.warn('Không thể crop avatar khuôn mặt:', e);
       return photoUrl;
@@ -748,7 +748,7 @@ export class FaceFilterEngine {
           }
           if (bestMember && bestMember.box && bestMember.photo && bestMember.photo.aiUrl) {
             try {
-              c.avatarUrl = await this.cropFaceAvatar(bestMember.photo.aiUrl, bestMember.box, 160);
+              c.avatarUrl = await this.cropFaceAvatar(bestMember.photo.aiUrl, bestMember.box, 96);
               c.box = bestMember.box;
             } catch (e) {}
           }

@@ -5,7 +5,7 @@
  * - Gửi đơn về Google Sheets (qua Google Apps Script) và Telegram Bot.
  * - Xuất file văn bản / JSON / Tải báo cáo cho Studio.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.58';
+import { STUDIO_CONFIG } from '../config.js?v=10.59';
 
 export const ExportService = {
   /**

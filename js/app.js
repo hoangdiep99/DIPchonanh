@@ -1,16 +1,16 @@
 /**
  * Module điều phối chính của ứng dụng Studio Photo Selector
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.58';
-import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.58';
-import { GalleryGrid } from './gallery.js?v=10.58';
-import { LightboxModal } from './lightbox.js?v=10.58';
-import { StorageManager } from './storage.js?v=10.58';
-import { FaceFilterEngine } from './face-filter.js?v=10.58';
-import { ExportService } from './export.js?v=10.58';
-import { AdminManager } from './admin.js?v=10.58';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.58';
-import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.58';
+import { STUDIO_CONFIG } from '../config.js?v=10.59';
+import { loadDriveAlbum, loadDemoAlbum, stripExtension, extractDriveFolderId, clearAlbumCache } from './drive.js?v=10.59';
+import { GalleryGrid } from './gallery.js?v=10.59';
+import { LightboxModal } from './lightbox.js?v=10.59';
+import { StorageManager } from './storage.js?v=10.59';
+import { FaceFilterEngine } from './face-filter.js?v=10.59';
+import { ExportService } from './export.js?v=10.59';
+import { AdminManager } from './admin.js?v=10.59';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.59';
+import { trackAlbumView, getAlbumViewStats } from './analytics.js?v=10.59';
 
 class AppController {
   constructor() {
@@ -2222,10 +2222,7 @@ class AppController {
 
     try {
       const key = `studio_clusters_${this.folderId || 'demo'}`;
-      localStorage.setItem(key, JSON.stringify(clusterData));
-      if (slug) {
-        localStorage.setItem(`studio_clusters_${slug}`, JSON.stringify(clusterData));
-      }
+      StorageManager.safeSetItem(key, JSON.stringify(clusterData));
     } catch {
       // ignore
     }
@@ -2274,8 +2271,7 @@ class AppController {
             }));
             const key = `studio_clusters_${this.folderId || 'demo'}`;
             try {
-              localStorage.setItem(key, JSON.stringify(json.clusters));
-              if (slug) localStorage.setItem(`studio_clusters_${slug}`, JSON.stringify(json.clusters));
+              StorageManager.safeSetItem(key, JSON.stringify(json.clusters));
             } catch (e) {}
             this.renderPeopleBar();
             this.peopleBar?.classList.remove('hidden');
@@ -2306,8 +2302,7 @@ class AppController {
             }));
             const key = `studio_clusters_${this.folderId || 'demo'}`;
             try {
-              localStorage.setItem(key, JSON.stringify(wData.clusters));
-              if (slug) localStorage.setItem(`studio_clusters_${slug}`, JSON.stringify(wData.clusters));
+              StorageManager.safeSetItem(key, JSON.stringify(wData.clusters));
             } catch (e) {}
             this.renderPeopleBar();
             this.peopleBar?.classList.remove('hidden');

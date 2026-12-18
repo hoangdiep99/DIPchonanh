@@ -5,8 +5,8 @@
  * - Phóng to chi tiết (Zoom) bằng nút, cuộn chuột, chạm đúp, chụm 2 ngón & kéo di chuyển
  * - Khu vực thao tác nhanh nằm gọn dưới đáy (có thể thu gọn): Chọn, Ưu tiên, Quick Tags, Ghi chú
  */
-import { attachImageWithFallback } from './drive.js?v=10.58';
-import { ICONS } from './icons.js?v=10.58';
+import { attachImageWithFallback } from './drive.js?v=10.59';
+import { ICONS } from './icons.js?v=10.59';
 
 export class LightboxModal {
   constructor(modalEl, options) {

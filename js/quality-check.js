@@ -7,8 +7,8 @@
  *     gom thành nhóm và gợi ý tấm đẹp nhất mỗi nhóm.
  * Kết quả được lưu localStorage theo từng album để lần sau mở ra là có ngay.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.58';
-import { StorageManager } from './storage.js?v=10.58';
+import { STUDIO_CONFIG } from '../config.js?v=10.59';
+import { StorageManager } from './storage.js?v=10.59';
 
 const CACHE_PREFIX = 'dip_quality_v1_';
 
@@ -67,7 +67,7 @@ export class PhotoQualityAnalyzer {
 
   saveCache(albumKey, data) {
     try {
-      localStorage.setItem(CACHE_PREFIX + albumKey, JSON.stringify(data));
+      StorageManager.safeSetItem(CACHE_PREFIX + albumKey, JSON.stringify(data));
     } catch (e) {
       console.warn('Không lưu được cache chất lượng ảnh:', e);
     }

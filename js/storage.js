@@ -26,6 +26,40 @@ function openDatabase() {
 }
 
 export const StorageManager = {
+  /**
+   * Ghi localStorage an toàn: nếu đầy 5MB của trình duyệt thì tự dọn cache danh sách ảnh/AI cũ (đã có trên Cloudflare R2) rồi ghi lại, không bao giờ ném lỗi làm đứt luồng quét!
+   */
+  safeSetItem(key, valueStr) {
+    try {
+      localStorage.setItem(key, valueStr);
+      return true;
+    } catch (err) {
+      try {
+        const removablePrefixes = ['studio_album_cache_', 'dip_quality_v1_', 'studio_clusters_'];
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k !== key && removablePrefixes.some((p) => k.startsWith(p))) {
+            keysToRemove.push(k);
+          }
+        }
+        // Ưu tiên xóa cache danh sách file ảnh nặng trước, sau đó tới quality/clusters cũ
+        keysToRemove.sort((a, b) => {
+          const score = (s) => (s.startsWith('studio_album_cache_') ? 0 : s.startsWith('dip_quality_v1_') ? 1 : 2);
+          return score(a) - score(b);
+        });
+        for (const k of keysToRemove) {
+          localStorage.removeItem(k);
+          try {
+            localStorage.setItem(key, valueStr);
+            return true;
+          } catch (_) {}
+        }
+      } catch (_) {}
+      console.warn('localStorage đã đầy, bỏ qua cache cục bộ cho:', key);
+      return false;
+    }
+  },
   // --- LocalStorage lưu nháp theo FOLDER_ID (studio_select_<FOLDER_ID>) ---
   getDraftKey(folderId) {
     return `studio_select_${folderId || 'default'}`;
