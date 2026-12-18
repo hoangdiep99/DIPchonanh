@@ -4,13 +4,25 @@ on:
   workflow_dispatch:
     inputs:
       folder_id_or_slug:
-        description: 'Mã định danh (Slug) hoặc Folder ID Google Drive (VD: viet-phuc)'
+        description: 'Mã định danh (Slug) hoặc Folder ID Google Drive'
         required: true
         default: 'viet-phuc'
-      similarity_threshold:
-        description: 'Ngưỡng gom mặt Cosine (0.45 - 0.55, mặc định 0.50)'
+      folder_id:
+        description: 'Folder ID Google Drive / OneDrive (do Cloudflare Worker truyền tự động)'
         required: false
-        default: '0.50'
+        default: ''
+      slug:
+        description: 'Slug ngắn của album'
+        required: false
+        default: ''
+      job_token:
+        description: 'One-time callback token đẩy thẳng kết quả về Cloudflare R2/D1'
+        required: false
+        default: ''
+      similarity_threshold:
+        description: 'Ngưỡng gom mặt ArcFace Cosine (0.40 - 0.52, mặc định 0.43)'
+        required: false
+        default: '0.43'
       min_photos:
         description: 'Số ảnh tối thiểu để tính 1 người'
         required: false
@@ -25,15 +37,14 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+          cache: 'pip'
 
-      - name: Cache InsightFace Models
+      - name: Cache InsightFace Models (buffalo_l 300MB)
         uses: actions/cache@v4
         with:
           path: ~/.insightface
@@ -42,23 +53,16 @@ jobs:
       - name: Install AI Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install numpy onnxruntime opencv-python-headless scikit-learn requests tqdm insightface
+          pip install numpy onnxruntime opencv-python-headless scikit-learn requests insightface
 
-      - name: Run Face Scanning Script
+      - name: Run InsightFace + Quality AI & Push to Cloudflare R2
+        env:
+          CF_JOB_TOKEN: ${{ github.event.inputs.job_token }}
+          GH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python scripts/scan_faces.py \
             --target "${{ github.event.inputs.folder_id_or_slug }}" \
+            --folder-id "${{ github.event.inputs.folder_id }}" \
+            --slug "${{ github.event.inputs.slug }}" \
             --threshold "${{ github.event.inputs.similarity_threshold }}" \
             --min-photos "${{ github.event.inputs.min_photos }}"
-
-      - name: Commit and Push Face Clusters
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "AI Face Scanner Bot"
-          git add data/
-          if git diff --staged --quiet; then
-            echo "Không có thay đổi mới để commit."
-          else
-            git commit -m "chore(ai): update face clusters for ${{ github.event.inputs.folder_id_or_slug }} [skip ci]"
-            git push origin main
-          fi

@@ -583,6 +583,21 @@ async function handleGet(url, env, ctx) {
     return jsonResponse({ status: 'not_found', cover: null });
   }
 
+  // 7b. Trạng thái tiến trình quét Server InsightFace (GitHub Actions -> Cloudflare D1/R2)
+  if (action === 'server_ai_status') {
+    const jobKey = sanitizeKey(folderId || slug);
+    if (!jobKey) return jsonResponse({ status: 'idle', job: null });
+    const raw = await getSetting(env.DB, `ai_job_${jobKey}`);
+    if (!raw) return jsonResponse({ status: 'idle', job: null });
+    try {
+      const parsed = JSON.parse(raw);
+      const { jobToken: _secret, ...publicJob } = parsed;
+      return jsonResponse({ status: 'success', job: publicJob });
+    } catch (_) {
+      return jsonResponse({ status: 'idle', job: null });
+    }
+  }
+
   // 8. Đọc thống kê lượt xem từ D1
   if (action === 'get_views') {
     const viewKey = (slug || folderId).toLowerCase().trim();
@@ -851,6 +866,99 @@ async function handlePost(request, env, ctx) {
     return jsonResponse({ status: 'ok' });
   }
 
+  // 5b. Callback thời gian thực từ GitHub Actions InsightFace đẩy thẳng về D1 & R2
+  if (action === 'server_ai_callback') {
+    const cbFolderId = String(data.folderId || '').trim();
+    const cbSlug = String(data.slug || '').toLowerCase().trim();
+    const jobKey = sanitizeKey(cbFolderId || cbSlug);
+    const incomingToken = String(data.jobToken || '');
+    if (!jobKey || !incomingToken) {
+      return jsonResponse({ status: 'unauthorized', message: 'Thiếu jobToken' }, 401);
+    }
+
+    const rawJob = await getSetting(env.DB, `ai_job_${jobKey}`);
+    if (!rawJob) return jsonResponse({ status: 'unauthorized', message: 'Job không tồn tại' }, 401);
+    let savedJob;
+    try {
+      savedJob = JSON.parse(rawJob);
+    } catch (_) {
+      return jsonResponse({ status: 'error' }, 400);
+    }
+
+    if (!savedJob.jobToken || !(await timingSafeEqualStr(incomingToken, savedJob.jobToken))) {
+      return jsonResponse({ status: 'unauthorized', message: 'jobToken không hợp lệ' }, 401);
+    }
+
+    const phase = String(data.phase || 'scanning');
+    const percent = Number(data.percent) || 0;
+    const msg = String(data.msg || '');
+    const runUrl = String(data.runUrl || savedJob.runUrl || '');
+
+    if (phase === 'done') {
+      const clusters = Array.isArray(data.clusters) ? data.clusters : [];
+      const keys = [...new Set([cbSlug, cbFolderId].map(sanitizeKey).filter(Boolean))];
+      const clustersStr = JSON.stringify(clusters);
+
+      await Promise.all(
+        keys.map((k) =>
+          env.STORAGE.put(`faces/${k}.json`, clustersStr, {
+            httpMetadata: { contentType: 'application/json; charset=utf-8' },
+          })
+        )
+      );
+
+      if (data.quality && typeof data.quality === 'object' && Object.keys(data.quality).length > 0) {
+        const qualityStr = JSON.stringify(data.quality);
+        await Promise.all(
+          keys.map((k) =>
+            env.STORAGE.put(`quality/${k}.json`, qualityStr, {
+              httpMetadata: { contentType: 'application/json; charset=utf-8' },
+            })
+          )
+        );
+      }
+
+      // Cập nhật faceCount vào bảng albums trong D1
+      if (cbFolderId) {
+        const albumRow = await env.DB.prepare('SELECT key, raw_json FROM albums WHERE folder_id = ? LIMIT 1').bind(cbFolderId).first();
+        if (albumRow) {
+          let rawObj = {};
+          try { rawObj = JSON.parse(albumRow.raw_json || '{}'); } catch (_) {}
+          rawObj.faceCount = clusters.length;
+          await env.DB.prepare('UPDATE albums SET raw_json = ?, updated_at = ? WHERE key = ?')
+            .bind(JSON.stringify(rawObj), Date.now(), albumRow.key)
+            .run();
+        }
+      }
+
+      await setSetting(
+        env.DB,
+        `ai_job_${jobKey}`,
+        JSON.stringify({
+          phase: 'done',
+          percent: 100,
+          msg,
+          runUrl,
+          clustersCount: clusters.length,
+          qualitySummary: data.qualitySummary || null,
+          updatedAt: Date.now(),
+        })
+      );
+      return jsonResponse({ status: 'success', savedClusters: clusters.length });
+    }
+
+    const nextJob = {
+      ...(phase === 'error' ? {} : { jobToken: savedJob.jobToken }),
+      phase,
+      percent,
+      msg,
+      runUrl,
+      updatedAt: Date.now(),
+    };
+    await setSetting(env.DB, `ai_job_${jobKey}`, JSON.stringify(nextJob));
+    return jsonResponse({ status: 'ok' });
+  }
+
   // --- Các action quản trị bên dưới bắt buộc phải có adminToken hợp lệ ---
   const adminActions = new Set([
     'save_album',
@@ -861,6 +969,8 @@ async function handlePost(request, env, ctx) {
     'admin_create_user',
     'admin_list_users',
     'admin_delete_user',
+    'admin_set_github_token',
+    'trigger_server_ai',
   ]);
 
   if (adminActions.has(action)) {
@@ -932,6 +1042,106 @@ async function handlePost(request, env, ctx) {
         )
       );
       return jsonResponse({ status: 'success', message: 'Đã lưu dữ liệu lọc ảnh lỗi lên Cloudflare R2' });
+    }
+
+    if (action === 'admin_set_github_token') {
+      const ghToken = String(data.githubToken || '').trim();
+      if (!ghToken || ghToken.length < 20) {
+        return jsonResponse({ status: 'error', message: 'GitHub Token không hợp lệ!' }, 400);
+      }
+      const repoName = String(data.githubRepo || 'hoangdiep99/DIPchonanh').trim();
+      const checkRes = await fetch(`https://api.github.com/repos/${repoName}`, {
+        headers: {
+          Authorization: `Bearer ${ghToken}`,
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'DIPchonanh-Cloudflare-Worker',
+        },
+      });
+      if (!checkRes.ok) {
+        return jsonResponse({ status: 'error', message: `GitHub từ chối Token (HTTP ${checkRes.status}). Hãy kiểm tra quyền workflow/repo!` }, 400);
+      }
+      await setSetting(env.DB, 'github_pat', ghToken);
+      await setSetting(env.DB, 'github_repo', repoName);
+      return jsonResponse({ status: 'success', message: 'Đã lưu GitHub Token bảo mật trên Cloudflare D1!' });
+    }
+
+    if (action === 'trigger_server_ai') {
+      const tFolderId = String(data.folderId || '').trim();
+      const tSlug = String(data.slug || '').toLowerCase().trim();
+      if (!tFolderId) return jsonResponse({ status: 'error', message: 'Thiếu folderId' }, 400);
+
+      const ghToken = await getSetting(env.DB, 'github_pat');
+      const repoName = (await getSetting(env.DB, 'github_repo')) || 'hoangdiep99/DIPchonanh';
+      const createTokenUrl = 'https://github.com/settings/tokens/new?scopes=workflow,public_repo&description=DIPchonanh_Server_InsightFace';
+
+      if (!ghToken) {
+        return jsonResponse({
+          status: 'need_github_token',
+          tokenCreateUrl: createTokenUrl,
+          message: 'Cần dán GitHub Token 1 lần duy nhất để cho phép Cloudflare gọi máy chủ GitHub Actions.',
+        });
+      }
+
+      const jobKey = sanitizeKey(tFolderId || tSlug);
+      const jobToken = generateSecureToken();
+      await setSetting(
+        env.DB,
+        `ai_job_${jobKey}`,
+        JSON.stringify({
+          jobToken,
+          phase: 'queued',
+          percent: 8,
+          msg: '🚀 Đã gửi lệnh tới máy chủ GitHub InsightFace (ArcFace 300MB)... Đang khởi tạo máy ảo...',
+          runUrl: `https://github.com/${repoName}/actions`,
+          updatedAt: Date.now(),
+        })
+      );
+
+      const dispatchRes = await fetch(
+        `https://api.github.com/repos/${repoName}/actions/workflows/scan-faces.yml/dispatches`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ghToken}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+            'User-Agent': 'DIPchonanh-Cloudflare-Worker',
+          },
+          body: JSON.stringify({
+            ref: 'main',
+            inputs: {
+              folder_id_or_slug: tSlug || tFolderId,
+              folder_id: tFolderId,
+              slug: tSlug || tFolderId,
+              job_token: jobToken,
+              similarity_threshold: String(data.threshold || '0.43'),
+              min_photos: '2',
+            },
+          }),
+        }
+      );
+
+      if (dispatchRes.status === 401 || dispatchRes.status === 403) {
+        return jsonResponse({
+          status: 'need_github_token',
+          tokenCreateUrl: createTokenUrl,
+          message: 'GitHub Token hết hạn hoặc thiếu quyền workflow. Vui lòng cấp lại Token mới!',
+        });
+      }
+
+      if (!dispatchRes.ok) {
+        const errTxt = await dispatchRes.text().catch(() => '');
+        return jsonResponse({
+          status: 'error',
+          message: `Không thể kích hoạt GitHub Actions (HTTP ${dispatchRes.status}): ${errTxt.slice(0, 140)}`,
+        }, 500);
+      }
+
+      return jsonResponse({
+        status: 'success',
+        runUrl: `https://github.com/${repoName}/actions`,
+        message: '🚀 Đã kích hoạt máy chủ InsightFace 300MB chạy nền!',
+      });
     }
 
     // Quản lý tài khoản SaaS cho Photographer (chỉ Owner chính)

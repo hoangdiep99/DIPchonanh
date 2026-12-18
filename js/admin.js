@@ -5,12 +5,12 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.59';
-import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.59';
-import { FaceFilterEngine } from './face-filter.js?v=10.59';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.59';
-import { StorageManager } from './storage.js?v=10.59';
-import { getAlbumViewStats } from './analytics.js?v=10.59';
+import { STUDIO_CONFIG } from '../config.js?v=10.60';
+import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.60';
+import { FaceFilterEngine } from './face-filter.js?v=10.60';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.60';
+import { StorageManager } from './storage.js?v=10.60';
+import { getAlbumViewStats } from './analytics.js?v=10.60';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -848,11 +848,51 @@ export class AdminManager {
     this.scanChipsList = this.container.querySelector('#admin-scan-chips-list');
     this.scanOpenAlbumBtn = this.container.querySelector('#admin-scan-open-album-btn');
     this.scanRestartBtn = this.container.querySelector('#admin-scan-restart-btn');
+    this.scanRestartServerBtn = this.container.querySelector('#admin-scan-restart-server-btn');
+    this.adminServerRunLink = this.container.querySelector('#admin-server-run-link');
+    this.btnGhToken = this.container.querySelector('#admin-btn-gh-token');
 
+    this.ghTokenModal = this.container.querySelector('#admin-gh-token-modal');
+    this.ghTokenBackdrop = this.container.querySelector('#admin-gh-token-backdrop');
+    this.ghTokenCloseBtn = this.container.querySelector('#admin-gh-token-close');
+    this.ghTokenCancelBtn = this.container.querySelector('#admin-gh-token-cancel');
+    this.ghTokenOpenUrl = this.container.querySelector('#admin-gh-token-open-url');
+    this.ghTokenInput = this.container.querySelector('#admin-gh-token-input');
+    this.ghTokenError = this.container.querySelector('#admin-gh-token-error');
+    this.ghTokenSaveBtn = this.container.querySelector('#admin-gh-token-save');
+    this.ghTokenSub = this.container.querySelector('#admin-gh-token-sub');
+
+    this.adminScanBtnServer = this.container.querySelector('#admin-scan-btn-server');
     this.adminScanBtnStart = this.container.querySelector('#admin-scan-btn-start');
     this.adminScanBtnPause = this.container.querySelector('#admin-scan-btn-pause');
     this.adminScanBtnResume = this.container.querySelector('#admin-scan-btn-resume');
     this.adminScanBtnStop = this.container.querySelector('#admin-scan-btn-stop');
+
+    this.adminScanBtnServer?.addEventListener('click', () => {
+      const fId = this.currentScanningFolderId || extractDriveFolderId(this.driveInput?.value || '');
+      const sl = this.currentScanningSlug || (this.shortSlugInput?.value || '').trim();
+      if (fId) {
+        this.startServerInsightFaceScan(fId, sl);
+      }
+    });
+
+    this.scanRestartServerBtn?.addEventListener('click', () => {
+      const fId = this.currentScanningFolderId || extractDriveFolderId(this.driveInput?.value || '');
+      const sl = this.currentScanningSlug || (this.shortSlugInput?.value || '').trim();
+      if (fId) {
+        this.startServerInsightFaceScan(fId, sl);
+      }
+    });
+
+    this.btnGhToken?.addEventListener('click', () => {
+      this.openGitHubTokenModal();
+    });
+
+    const closeGhModal = () => this.closeGitHubTokenModal();
+    this.ghTokenCloseBtn?.addEventListener('click', closeGhModal);
+    this.ghTokenCancelBtn?.addEventListener('click', closeGhModal);
+    this.ghTokenBackdrop?.addEventListener('click', closeGhModal);
+    this.ghTokenSaveBtn?.addEventListener('click', () => this.saveGitHubTokenFromModal());
 
     this.adminScanBtnStart?.addEventListener('click', () => {
       if (this.currentScanningFolderId) {
@@ -896,17 +936,26 @@ export class AdminManager {
   }
 
   updateAdminScanControls(state) {
-    if (state === 'running') {
+    if (state === 'server_running') {
+      this.adminScanBtnServer?.classList.add('hidden');
+      this.adminScanBtnStart?.classList.add('hidden');
+      this.adminScanBtnPause?.classList.add('hidden');
+      this.adminScanBtnResume?.classList.add('hidden');
+      this.adminScanBtnStop?.classList.add('hidden');
+    } else if (state === 'running') {
+      this.adminScanBtnServer?.classList.add('hidden');
       this.adminScanBtnStart?.classList.add('hidden');
       this.adminScanBtnPause?.classList.remove('hidden');
       this.adminScanBtnResume?.classList.add('hidden');
       this.adminScanBtnStop?.classList.remove('hidden');
     } else if (state === 'paused') {
+      this.adminScanBtnServer?.classList.add('hidden');
       this.adminScanBtnStart?.classList.add('hidden');
       this.adminScanBtnPause?.classList.add('hidden');
       this.adminScanBtnResume?.classList.remove('hidden');
       this.adminScanBtnStop?.classList.remove('hidden');
     } else {
+      this.adminScanBtnServer?.classList.remove('hidden');
       this.adminScanBtnStart?.classList.remove('hidden');
       this.adminScanBtnPause?.classList.add('hidden');
       this.adminScanBtnResume?.classList.add('hidden');
@@ -1158,15 +1207,33 @@ export class AdminManager {
     if (this.scanResultRow) this.scanResultRow.classList.add('hidden');
     if (this.scanChipsList) this.scanChipsList.innerHTML = '';
 
+    // Kiểm tra tiến trình Server InsightFace đang chạy nền (nếu vừa tải lại trang)
+    const cloudWebhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+    if (!force && cloudWebhookUrl) {
+      try {
+        const stRes = await fetch(`${cloudWebhookUrl}?action=server_ai_status&folderId=${encodeURIComponent(folderId)}&slug=${encodeURIComponent(slug || '')}&_t=${Date.now()}`, { cache: 'no-store' });
+        const stJson = await stRes.json();
+        if (stJson && stJson.status === 'success' && stJson.job && ['queued', 'starting', 'loading_album', 'scanning', 'clustering'].includes(stJson.job.phase)) {
+          const ageMs = Date.now() - (Number(stJson.job.updatedAt) || 0);
+          if (ageMs < 20 * 60 * 1000) {
+            this.updateAdminScanControls('server_running');
+            this.pollServerAiJob(folderId, slug);
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+
     // Kiểm tra xem đã có cache sẵn chưa (nếu không bấm quét lại)
     let existingCache = localStorage.getItem(`studio_clusters_${folderId}`) || (slug ? localStorage.getItem(`studio_clusters_${slug}`) : null);
     if (!existingCache && !force) {
-      const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+      const webhookUrl = cloudWebhookUrl;
       if (webhookUrl) {
         try {
-          const r = await fetch(`${webhookUrl}?action=get_clusters&slug=${encodeURIComponent(slug || '')}&folderId=${encodeURIComponent(folderId)}`);
+          const r = await fetch(`${webhookUrl}?action=get_clusters&slug=${encodeURIComponent(slug || '')}&folderId=${encodeURIComponent(folderId)}&_t=${Date.now()}`, { cache: 'no-store' });
           const j = await r.json();
           if (j && j.status === 'success' && Array.isArray(j.clusters) && j.clusters.length > 0) {
+            StorageManager.safeSetItem(`studio_clusters_${folderId || slug}`, JSON.stringify(j.clusters));
             this.renderScanSuccess(j.clusters, slug);
             return;
           }
@@ -1362,6 +1429,315 @@ export class AdminManager {
       this.isScanning = false;
       this.updateAdminScanControls('idle');
     }
+  }
+
+  openGitHubTokenModal(tokenCreateUrl = '', customMsg = '', onSaved = null) {
+    this._onGhTokenSaved = typeof onSaved === 'function' ? onSaved : null;
+    if (!this.ghTokenModal) {
+      const raw = prompt(
+        (customMsg || 'Dán mã GitHub Personal Access Token (có quyền workflow) để kết nối máy chủ AI InsightFace 300MB:') +
+          '\nLấy mã tại: ' +
+          (tokenCreateUrl || 'https://github.com/settings/tokens/new?scopes=workflow,public_repo')
+      );
+      if (raw && raw.trim()) {
+        this.submitGitHubToken(raw.trim());
+      }
+      return;
+    }
+    if (tokenCreateUrl && this.ghTokenOpenUrl) {
+      this.ghTokenOpenUrl.href = tokenCreateUrl;
+    }
+    if (this.ghTokenSub) {
+      this.ghTokenSub.textContent = customMsg || 'Kết nối Cloudflare với máy chủ GitHub để chạy mô hình nhận diện 300MB chuẩn 99%';
+    }
+    if (this.ghTokenInput) this.ghTokenInput.value = '';
+    if (this.ghTokenError) {
+      this.ghTokenError.textContent = '';
+      this.ghTokenError.classList.add('hidden');
+    }
+    this.ghTokenModal.classList.remove('hidden');
+    setTimeout(() => this.ghTokenInput?.focus(), 60);
+  }
+
+  closeGitHubTokenModal() {
+    this.ghTokenModal?.classList.add('hidden');
+  }
+
+  async saveGitHubTokenFromModal() {
+    const token = (this.ghTokenInput?.value || '').trim();
+    if (!token || token.length < 20) {
+      if (this.ghTokenError) {
+        this.ghTokenError.textContent = '⚠️ Vui lòng dán mã GitHub Token hợp lệ (bắt đầu bằng ghp_... hoặc github_pat_...).';
+        this.ghTokenError.classList.remove('hidden');
+      }
+      return;
+    }
+    await this.submitGitHubToken(token);
+  }
+
+  async submitGitHubToken(token) {
+    const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+    if (!webhookUrl) return;
+    const origText = this.ghTokenSaveBtn?.textContent || '';
+    if (this.ghTokenSaveBtn) {
+      this.ghTokenSaveBtn.disabled = true;
+      this.ghTokenSaveBtn.textContent = '⏳ Đang kiểm tra & lưu bảo mật...';
+    }
+    if (this.ghTokenError) this.ghTokenError.classList.add('hidden');
+
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'admin_set_github_token',
+          adminToken: this.getAdminToken(),
+          githubToken: token,
+        }),
+      });
+      const json = await res.json();
+      if (json.status === 'unauthorized') {
+        this.closeGitHubTokenModal();
+        alert('Phiên đăng nhập Admin đã hết hạn. Vui lòng đăng nhập lại mật khẩu Admin!');
+        this.handleLogout();
+        return;
+      }
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'GitHub từ chối Token này.');
+      }
+      this.closeGitHubTokenModal();
+      const cb = this._onGhTokenSaved;
+      this._onGhTokenSaved = null;
+      if (cb) {
+        cb();
+      } else if (this.scanStatusText) {
+        this.scanStatusText.textContent = '✅ Đã kết nối GitHub Token thành công! Bấm "🚀 Quét AI Siêu Chuẩn" để chạy ngay.';
+      }
+    } catch (err) {
+      if (this.ghTokenError) {
+        this.ghTokenError.textContent = '⚠️ ' + (err.message || 'Không thể lưu GitHub Token');
+        this.ghTokenError.classList.remove('hidden');
+      } else {
+        alert('Lỗi: ' + (err.message || 'Không thể lưu GitHub Token'));
+      }
+    } finally {
+      if (this.ghTokenSaveBtn) {
+        this.ghTokenSaveBtn.disabled = false;
+        this.ghTokenSaveBtn.textContent = origText || '2️⃣ Lưu bảo mật & Chạy AI ngay';
+      }
+    }
+  }
+
+  async startServerInsightFaceScan(folderId, slug) {
+    if (!folderId) return;
+    const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+    if (!webhookUrl) {
+      alert('Chưa cấu hình địa chỉ Cloudflare Worker API!');
+      return;
+    }
+
+    // Dừng quét trình duyệt nếu đang chạy để nhường cho Server AI 300MB
+    if (this.isScanning) {
+      this.faceEngine?.stopScan();
+      this.isScanning = false;
+    }
+    if (this._serverAiPollTimer) {
+      clearInterval(this._serverAiPollTimer);
+      this._serverAiPollTimer = null;
+    }
+
+    this.currentScanningFolderId = folderId;
+    this.currentScanningSlug = slug;
+
+    clearAlbumCache(folderId);
+    try {
+      localStorage.removeItem(`dip_quality_v1_${folderId}`);
+      if (slug) localStorage.removeItem(`dip_quality_v1_${slug}`);
+      localStorage.removeItem(`studio_clusters_${folderId}`);
+      if (slug) localStorage.removeItem(`studio_clusters_${slug}`);
+    } catch (_) {}
+
+    if (this.resultWrap) this.resultWrap.classList.remove('hidden');
+    if (this.aiScanBox) this.aiScanBox.classList.remove('hidden');
+    if (this.scanResultRow) this.scanResultRow.classList.add('hidden');
+    if (this.scanChipsList) this.scanChipsList.innerHTML = '';
+
+    this.updateAdminScanControls('server_running');
+    if (this.scanBadge) {
+      this.scanBadge.textContent = '🚀 Server AI 300MB...';
+      this.scanBadge.style.background = '#f3e8ff';
+      this.scanBadge.style.color = '#6d28d9';
+    }
+    if (this.scanBar) this.scanBar.style.width = '8%';
+    if (this.scanPercent) this.scanPercent.textContent = '8%';
+    if (this.scanStatusText) {
+      this.scanStatusText.textContent = '🚀 Đang gửi lệnh tới máy chủ GitHub InsightFace (ArcFace 300MB chuẩn 99%)...';
+    }
+
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'trigger_server_ai',
+          adminToken: this.getAdminToken(),
+          folderId,
+          slug: slug || '',
+          threshold: '0.43',
+        }),
+      });
+      const json = await res.json();
+
+      if (json.status === 'unauthorized') {
+        this.updateAdminScanControls('idle');
+        alert('Phiên đăng nhập Admin đã hết hạn. Vui lòng đăng nhập lại mật khẩu Admin!');
+        this.handleLogout();
+        return;
+      }
+
+      if (json.status === 'need_github_token') {
+        this.updateAdminScanControls('idle');
+        if (this.scanBadge) {
+          this.scanBadge.textContent = '🔑 Cần kết nối 1 lần';
+          this.scanBadge.style.background = '#fef3c7';
+          this.scanBadge.style.color = '#b45309';
+        }
+        if (this.scanStatusText) {
+          this.scanStatusText.textContent = '🔑 Dán mã GitHub Token 1 lần duy nhất để kích hoạt máy chủ AI 300MB...';
+        }
+        this.openGitHubTokenModal(json.tokenCreateUrl, json.message, () => {
+          this.startServerInsightFaceScan(folderId, slug);
+        });
+        return;
+      }
+
+      if (json.status !== 'success') {
+        throw new Error(json.message || 'Không thể kích hoạt máy chủ AI');
+      }
+
+      if (this.adminServerRunLink && json.runUrl) {
+        this.adminServerRunLink.href = json.runUrl;
+        this.adminServerRunLink.classList.remove('hidden');
+      }
+      if (this.scanBar) this.scanBar.style.width = '10%';
+      if (this.scanPercent) this.scanPercent.textContent = '10%';
+      if (this.scanStatusText) {
+        this.scanStatusText.textContent = '☁️ Đã kích hoạt máy chủ InsightFace 300MB! Bạn có thể đóng web, AI vẫn tự chạy ngầm và lưu lên Cloud...';
+      }
+
+      this.pollServerAiJob(folderId, slug);
+    } catch (err) {
+      console.error('Lỗi kích hoạt Server InsightFace:', err);
+      this.updateAdminScanControls('idle');
+      if (this.scanBadge) {
+        this.scanBadge.textContent = 'Lỗi Server AI';
+        this.scanBadge.style.background = '#fee2e2';
+        this.scanBadge.style.color = '#dc2626';
+      }
+      if (this.scanStatusText) {
+        this.scanStatusText.textContent = '⚠️ ' + (err.message || 'Không thể gọi máy chủ AI');
+      }
+    }
+  }
+
+  pollServerAiJob(folderId, slug) {
+    if (this._serverAiPollTimer) {
+      clearInterval(this._serverAiPollTimer);
+      this._serverAiPollTimer = null;
+    }
+    const webhookUrl = STUDIO_CONFIG.googleSheetsWebhookUrl || localStorage.getItem('studio_apps_script_url');
+    if (!webhookUrl) return;
+
+    let ticks = 0;
+    const checkOnce = async () => {
+      ticks += 1;
+      if (ticks > 400) {
+        clearInterval(this._serverAiPollTimer);
+        this._serverAiPollTimer = null;
+        this.updateAdminScanControls('idle');
+        return;
+      }
+      try {
+        const res = await fetch(
+          `${webhookUrl}?action=server_ai_status&folderId=${encodeURIComponent(folderId)}&slug=${encodeURIComponent(slug || '')}&_t=${Date.now()}`,
+          { cache: 'no-store' }
+        );
+        const json = await res.json();
+        if (!json || json.status !== 'success' || !json.job) return;
+        const job = json.job;
+
+        if (this.adminServerRunLink && job.runUrl) {
+          this.adminServerRunLink.href = job.runUrl;
+          this.adminServerRunLink.classList.remove('hidden');
+        }
+
+        const pct = Math.max(8, Math.min(100, Number(job.percent) || 10));
+        if (this.scanBar) this.scanBar.style.width = `${pct}%`;
+        if (this.scanPercent) this.scanPercent.textContent = `${pct}%`;
+
+        if (job.phase === 'done') {
+          clearInterval(this._serverAiPollTimer);
+          this._serverAiPollTimer = null;
+          this.updateAdminScanControls('idle');
+
+          // Tải kết quả cụm khuôn mặt vừa lưu từ Cloudflare R2 về hiển thị ngay
+          let clusters = [];
+          try {
+            const cRes = await fetch(
+              `${webhookUrl}?action=get_clusters&slug=${encodeURIComponent(slug || '')}&folderId=${encodeURIComponent(folderId)}&_t=${Date.now()}`,
+              { cache: 'no-store' }
+            );
+            const cJson = await cRes.json();
+            if (cJson && cJson.status === 'success' && Array.isArray(cJson.clusters)) {
+              clusters = cJson.clusters;
+            }
+          } catch (_) {}
+
+          StorageManager.safeSetItem(`studio_clusters_${folderId || slug}`, JSON.stringify(clusters));
+          const histItem = this.history.find((h) => h.folderId === folderId || (slug && h.slug === slug));
+          if (histItem) {
+            histItem.faceCount = clusters.length;
+            StorageManager.safeSetItem(ADMIN_STORAGE_KEY, JSON.stringify(this.history));
+          }
+
+          this.renderScanSuccess(clusters, slug, job.qualitySummary || null);
+          if (this.scanBadge) {
+            this.scanBadge.textContent = `🚀 Xong (${clusters.length} người • AI Chuẩn 99%)`;
+            this.scanBadge.style.background = '#dcfce7';
+            this.scanBadge.style.color = '#15803d';
+          }
+          this.renderHistory();
+          return;
+        }
+
+        if (job.phase === 'error') {
+          clearInterval(this._serverAiPollTimer);
+          this._serverAiPollTimer = null;
+          this.updateAdminScanControls('idle');
+          if (this.scanBadge) {
+            this.scanBadge.textContent = 'Lỗi Server AI';
+            this.scanBadge.style.background = '#fee2e2';
+            this.scanBadge.style.color = '#dc2626';
+          }
+          if (this.scanStatusText) {
+            this.scanStatusText.textContent = `⚠️ ${job.msg || 'Máy chủ gặp lỗi khi quét'}`;
+          }
+          return;
+        }
+
+        if (this.scanBadge) {
+          this.scanBadge.textContent = '🚀 Server AI đang chạy...';
+          this.scanBadge.style.background = '#f3e8ff';
+          this.scanBadge.style.color = '#6d28d9';
+        }
+        if (this.scanStatusText && job.msg) {
+          this.scanStatusText.textContent = `${job.msg} (Chạy ngầm — đóng web vẫn tự lưu)`;
+        }
+      } catch (_) {}
+    };
+
+    checkOnce();
+    this._serverAiPollTimer = setInterval(checkOnce, 3000);
   }
 
   persistAdminClusters(clusters, slug) {
@@ -1578,16 +1954,16 @@ export class AdminManager {
         if (clusterRaw) {
           const cData = JSON.parse(clusterRaw);
           if (Array.isArray(cData) && cData.length > 0) {
-            aiStatusHtml = `<button type="button" data-action="manage-faces" style="border:none;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;" title="Bấm để xem, đổi tên hoặc gộp nhân vật đã nhận diện">👥 ${cData.length} người</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:2px 7px;color:#0284c7;background:#e0f2fe;border-radius:10px;margin-left:4px;font-weight:600;" title="Làm mới danh sách file trên Drive & quét lại AI từ đầu (dùng khi bạn vừa thêm/xóa ảnh trên Drive)">🔄 Quét lại AI</button>`;
+            aiStatusHtml = `<button type="button" data-action="manage-faces" style="border:none;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;" title="Bấm để xem, đổi tên hoặc gộp nhân vật đã nhận diện">👥 ${cData.length} người</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-server-ai" style="font-size:11px;padding:2px 7px;color:#6d28d9;background:#f3e8ff;border-radius:10px;margin-left:4px;font-weight:600;" title="Quét bằng máy chủ AI InsightFace 300MB chuẩn 99% (nhận diện chuẩn khi thay nhiều trang phục/góc chụp, tắt web vẫn chạy ngầm)">🚀 AI Chuẩn</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:2px 7px;color:#0284c7;background:#e0f2fe;border-radius:10px;margin-left:4px;font-weight:600;" title="Quét lại nhanh ngay trên trình duyệt">🔄 Quét nhanh</button>`;
           }
         }
       } catch (e) {}
 
       if (!aiStatusHtml && item.faceCount > 0) {
-        aiStatusHtml = `<button type="button" data-action="manage-faces" style="border:none;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;" title="Bấm để tải & quản lý nhân vật từ Cloudflare R2">👥 ${item.faceCount} người</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:2px 7px;color:#0284c7;background:#e0f2fe;border-radius:10px;margin-left:4px;font-weight:600;" title="Làm mới danh sách file trên Drive & quét lại AI từ đầu">🔄 Quét lại AI</button>`;
+        aiStatusHtml = `<button type="button" data-action="manage-faces" style="border:none;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;" title="Bấm để tải & quản lý nhân vật từ Cloudflare R2">👥 ${item.faceCount} người</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-server-ai" style="font-size:11px;padding:2px 7px;color:#6d28d9;background:#f3e8ff;border-radius:10px;margin-left:4px;font-weight:600;" title="Quét bằng máy chủ AI InsightFace 300MB chuẩn 99% (nhận diện chuẩn khi thay nhiều trang phục/góc chụp, tắt web vẫn chạy ngầm)">🚀 AI Chuẩn</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:2px 7px;color:#0284c7;background:#e0f2fe;border-radius:10px;margin-left:4px;font-weight:600;" title="Quét lại nhanh ngay trên trình duyệt">🔄 Quét nhanh</button>`;
       }
       if (!aiStatusHtml) {
-        aiStatusHtml = `<button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:1px 6px;color:#0284c7;background:#e0f2fe;border-radius:8px;margin-left:4px;" title="Chạy AI nhận diện khuôn mặt cho album này">⚡ Quét AI</button>`;
+        aiStatusHtml = `<button type="button" class="btn btn-ghost btn-xs" data-action="scan-server-ai" style="font-size:11px;padding:2px 7px;color:#6d28d9;background:#f3e8ff;border-radius:10px;margin-left:4px;font-weight:600;" title="Quét bằng máy chủ AI InsightFace 300MB chuẩn 99% (nhận diện chuẩn khi thay nhiều trang phục/góc chụp, tắt web vẫn chạy ngầm)">🚀 AI Chuẩn</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:1px 6px;color:#0284c7;background:#e0f2fe;border-radius:8px;margin-left:4px;" title="Quét nhanh trên trình duyệt cho album này">⚡ Quét nhanh</button>`;
       }
 
       const div = document.createElement('div');
@@ -1729,7 +2105,15 @@ export class AdminManager {
         setTimeout(() => this.aiScanBox?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
       });
 
-      // Nút Quét AI / Quét lại AI (làm mới file từ Google Drive & quét lại toàn bộ)
+      // Nút Quét AI Chuẩn 99% bằng máy chủ InsightFace 300MB (GitHub Actions -> Cloudflare R2)
+      div.querySelector('[data-action="scan-server-ai"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fillPreviewLinksForItem();
+        this.startServerInsightFaceScan(item.folderId, item.slug);
+        setTimeout(() => this.aiScanBox?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+      });
+
+      // Nút Quét AI / Quét lại AI nhanh trên trình duyệt
       div.querySelector('[data-action="scan-ai"]')?.addEventListener('click', (e) => {
         e.stopPropagation();
         fillPreviewLinksForItem();

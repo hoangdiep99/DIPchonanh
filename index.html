@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=10.59">
+  <link rel="stylesheet" href="css/styles.css?v=10.60">
 </head>
 <body>
 
@@ -1050,14 +1050,20 @@
             </div>
 
             <!-- Dòng chữ trạng thái chi tiết -->
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;">
-              <span id="admin-scan-status-text">Đang kết nối Google Drive tải danh sách ảnh...</span>
-              <span id="admin-scan-percent" style="font-weight:600;color:var(--ink-primary);">0%</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#64748b;">
+              <span id="admin-scan-status-text" style="min-width:0;flex:1;">Đang kết nối Google Drive tải danh sách ảnh...</span>
+              <span id="admin-scan-percent" style="font-weight:600;color:var(--ink-primary);white-space:nowrap;">0%</span>
             </div>
 
-            <!-- Nút điều khiển quét Admin: Bắt đầu, Tạm dừng, Tiếp tục, Dừng -->
-            <div id="admin-scan-controls" style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
-              <button type="button" id="admin-scan-btn-start" class="btn btn-primary btn-sm" style="flex:1;">⚡ Bắt đầu quét AI</button>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;flex-wrap:wrap;">
+              <a id="admin-server-run-link" href="https://github.com/hoangdiep99/DIPchonanh/actions" target="_blank" rel="noopener" class="hidden" style="font-size:11.5px;color:#7e22ce;font-weight:600;text-decoration:none;">🔗 Xem máy chủ AI chạy trực tiếp ↗</a>
+              <button type="button" id="admin-btn-gh-token" class="btn btn-ghost btn-xs" style="font-size:11px;padding:2px 8px;color:#64748b;margin-left:auto;" title="Cài đặt hoặc đổi mã kết nối GitHub Actions (chỉ cần dán 1 lần duy nhất)">🔑 Kết nối GitHub AI</button>
+            </div>
+
+            <!-- Nút điều khiển quét Admin: AI Chuẩn Server, Quét nhanh trình duyệt, Tạm dừng, Tiếp tục, Dừng -->
+            <div id="admin-scan-controls" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+              <button type="button" id="admin-scan-btn-server" class="btn btn-primary btn-sm" style="flex:1.25;background:linear-gradient(135deg,#7c3aed,#4f46e5);border-color:#6d28d9;" title="Chạy mô hình InsightFace buffalo_l 300MB trên máy chủ GitHub (chuẩn 99% khi thay nhiều trang phục/góc chụp, tắt web vẫn tự chạy ngầm)">🚀 Quét AI Siêu Chuẩn (Server)</button>
+              <button type="button" id="admin-scan-btn-start" class="btn btn-secondary btn-sm" style="flex:1;" title="Quét nhanh ngay trên trình duyệt đang mở">⚡ Quét nhanh trình duyệt</button>
               <button type="button" id="admin-scan-btn-pause" class="btn btn-warning btn-sm hidden" style="flex:1;">⏸️ Tạm dừng</button>
               <button type="button" id="admin-scan-btn-resume" class="btn btn-primary btn-sm hidden" style="flex:1;">▶️ Tiếp tục</button>
               <button type="button" id="admin-scan-btn-stop" class="btn btn-ghost btn-sm hidden">⏹️ Dừng quét</button>
@@ -1067,9 +1073,10 @@
             <div id="admin-scan-result-row" class="hidden" style="margin-top:12px;padding-top:10px;border-top:1px dashed #cbd5e1;">
               <div style="font-size:12px;font-weight:600;color:#0f172a;margin-bottom:6px;">👥 Nhân vật đã nhận diện trong album:</div>
               <div id="admin-scan-chips-list" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
-              <div style="display:flex;gap:6px;">
-                <a id="admin-scan-open-album-btn" href="#" target="_blank" class="btn btn-primary btn-sm" style="flex:1;text-align:center;">👁️ Mở album đã có sẵn danh sách mặt</a>
-                <button type="button" id="admin-scan-restart-btn" class="btn btn-ghost btn-sm" title="Quét lại AI cho album này">🔄 Quét lại</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <a id="admin-scan-open-album-btn" href="#" target="_blank" class="btn btn-primary btn-sm" style="flex:1;min-width:190px;text-align:center;">👁️ Mở album đã có sẵn danh sách mặt</a>
+                <button type="button" id="admin-scan-restart-server-btn" class="btn btn-secondary btn-sm" style="color:#6d28d9;border-color:rgba(109,40,217,0.3);background:#f5f3ff;font-weight:600;" title="Quét lại bằng máy chủ InsightFace 300MB chuẩn 99%">🚀 Quét lại AI Chuẩn</button>
+                <button type="button" id="admin-scan-restart-btn" class="btn btn-ghost btn-sm" title="Quét lại nhanh trên trình duyệt">⚡ Quét lại nhanh</button>
               </div>
             </div>
           </div>
@@ -1154,6 +1161,44 @@
           </div>
 
           <div id="admin-selected-list" class="admin-selected-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Cài Đặt Kết Nối GitHub Actions Server AI (1 Lần Duy Nhất) -->
+    <div id="admin-gh-token-modal" class="admin-cover-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-gh-token-title">
+      <div id="admin-gh-token-backdrop" class="admin-cover-backdrop"></div>
+      <div class="admin-cover-dialog" style="max-width:500px;height:auto;max-height:90vh;">
+        <div class="admin-cover-header">
+          <div>
+            <h3 id="admin-gh-token-title" style="margin:0;font-size:16.5px;">🚀 Kích Hoạt Máy Chủ AI InsightFace (1 lần)</h3>
+            <p id="admin-gh-token-sub" style="margin:3px 0 0;font-size:12.5px;color:var(--ink-secondary);">Kết nối Cloudflare với máy chủ GitHub để chạy mô hình nhận diện 300MB chuẩn 99%</p>
+          </div>
+          <button type="button" id="admin-gh-token-close" class="pwa-ios-close-btn" aria-label="Đóng">✕</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px;padding:4px 2px;">
+          <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:12px;font-size:12.5px;color:#4c1d95;line-height:1.5;">
+            <strong>Bước 1:</strong> Bấm nút bên dưới để mở trang tạo mã của GitHub (đã tích sẵn quyền <code>workflow</code>), kéo xuống cuối bấm nút xanh <strong>Generate token</strong> rồi copy mã <code>ghp_...</code>:<br>
+            <a id="admin-gh-token-open-url" href="https://github.com/settings/tokens/new?scopes=workflow,public_repo&description=DIPchonanh_Server_InsightFace" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="margin-top:8px;display:inline-flex;align-items:center;gap:6px;color:#6d28d9;border-color:#c4b5fd;background:#fff;font-weight:600;text-decoration:none;">
+              1️⃣ Mở GitHub lấy mã Token ↗
+            </a>
+          </div>
+
+          <div>
+            <label for="admin-gh-token-input" style="font-size:12.5px;font-weight:700;color:var(--ink-primary);display:block;margin-bottom:5px;">
+              Bước 2: Dán mã Token (<code>ghp_...</code>) vào đây:
+            </label>
+            <input type="password" id="admin-gh-token-input" class="form-input" placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" autocomplete="off">
+            <div style="font-size:11px;color:var(--ink-muted);margin-top:4px;">🔒 Mã được lưu bảo mật trên Cloudflare D1, tuyệt đối không lộ trên code GitHub. Chỉ cần dán 1 lần duy nhất!</div>
+          </div>
+
+          <div id="admin-gh-token-error" class="hidden" style="font-size:12px;color:#dc2626;background:#fef2f2;border:1px solid #fecaca;padding:8px 10px;border-radius:8px;"></div>
+
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="admin-gh-token-cancel" class="btn btn-ghost btn-sm">Để sau</button>
+            <button type="button" id="admin-gh-token-save" class="btn btn-primary btn-sm" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);border-color:#6d28d9;">2️⃣ Lưu bảo mật &amp; Chạy AI ngay</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1308,9 +1353,9 @@
   <script src="js/jszip.min.js"></script>
 
   <!-- Script PWA (Cài đặt App độc lập) -->
-  <script src="js/pwa.js?v=10.59" defer></script>
+  <script src="js/pwa.js?v=10.60" defer></script>
 
   <!-- Script Khởi Động Ứng Dụng Chính (ESM Module) -->
-  <script type="module" src="js/app.js?v=10.59"></script>
+  <script type="module" src="js/app.js?v=10.60"></script>
 </body>
 </html>
