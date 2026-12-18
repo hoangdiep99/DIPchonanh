@@ -5,11 +5,11 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.57';
-import { extractDriveFolderId, loadDriveAlbum } from './drive.js?v=10.57';
-import { FaceFilterEngine } from './face-filter.js?v=10.57';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.57';
-import { getAlbumViewStats } from './analytics.js?v=10.57';
+import { STUDIO_CONFIG } from '../config.js?v=10.58';
+import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.58';
+import { FaceFilterEngine } from './face-filter.js?v=10.58';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.58';
+import { getAlbumViewStats } from './analytics.js?v=10.58';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -1143,7 +1143,17 @@ export class AdminManager {
     this.currentScanningSlug = slug;
 
     if (!this.aiScanBox) return;
+    if (this.resultWrap) this.resultWrap.classList.remove('hidden');
     this.aiScanBox.classList.remove('hidden');
+    if (force) {
+      clearAlbumCache(folderId);
+      try {
+        localStorage.removeItem(`dip_quality_v1_${folderId}`);
+        if (slug) localStorage.removeItem(`dip_quality_v1_${slug}`);
+        localStorage.removeItem(`studio_clusters_${folderId}`);
+        if (slug) localStorage.removeItem(`studio_clusters_${slug}`);
+      } catch (_) {}
+    }
     if (this.scanResultRow) this.scanResultRow.classList.add('hidden');
     if (this.scanChipsList) this.scanChipsList.innerHTML = '';
 
@@ -1551,7 +1561,7 @@ export class AdminManager {
         if (clusterRaw) {
           const cData = JSON.parse(clusterRaw);
           if (Array.isArray(cData) && cData.length > 0) {
-            aiStatusHtml = `<span style="font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;">👥 ${cData.length} người</span>`;
+            aiStatusHtml = `<button type="button" data-action="manage-faces" style="border:none;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:10px;background:#dcfce7;color:#15803d;font-weight:600;margin-left:4px;" title="Bấm để xem, đổi tên hoặc gộp nhân vật đã nhận diện">👥 ${cData.length} người</button><button type="button" class="btn btn-ghost btn-xs" data-action="scan-ai" style="font-size:11px;padding:2px 7px;color:#0284c7;background:#e0f2fe;border-radius:10px;margin-left:4px;font-weight:600;" title="Làm mới danh sách file trên Drive & quét lại AI từ đầu (dùng khi bạn vừa thêm/xóa ảnh trên Drive)">🔄 Quét lại AI</button>`;
           }
         }
       } catch (e) {}
@@ -1681,15 +1691,30 @@ export class AdminManager {
         this.showButtonFeedback(btnCopyZalo, 'Đã chép!');
       });
 
-      // Nút Quét AI
-      div.querySelector('[data-action="scan-ai"]')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.driveInput.value = item.folderId;
-        this.clientInput.value = item.client;
+      const fillPreviewLinksForItem = () => {
+        if (this.driveInput) this.driveInput.value = item.folderId;
+        if (this.clientInput) this.clientInput.value = item.client || '';
         if (this.packageInput) this.packageInput.value = item.pkg || '';
         if (this.shortSlugInput) this.shortSlugInput.value = item.slug || '';
+        if (this.resultShortUrl) this.resultShortUrl.value = item.shortUrl || item.link || '';
+        if (this.resultUrl) this.resultUrl.value = item.link || item.shortUrl || '';
+        this.resultWrap?.classList.remove('hidden');
+      };
+
+      // Bấm vào huy hiệu "👥 X người" để mở nhanh danh sách mặt (Đổi tên / Gộp người trùng) mà không cần quét lại
+      div.querySelector('[data-action="manage-faces"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fillPreviewLinksForItem();
+        this.startAutoScanForAlbum(item.folderId, item.slug, false);
+        setTimeout(() => this.aiScanBox?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+      });
+
+      // Nút Quét AI / Quét lại AI (làm mới file từ Google Drive & quét lại toàn bộ)
+      div.querySelector('[data-action="scan-ai"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fillPreviewLinksForItem();
         this.startAutoScanForAlbum(item.folderId, item.slug, true);
-        this.aiScanBox?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        setTimeout(() => this.aiScanBox?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
       });
 
       // Nút Mở album
