@@ -6,7 +6,7 @@ Mô hình Server AI InsightFace (ArcFace ResNet-100 / buffalo_l ~300MB) chuẩn 
 - Tải ảnh đa luồng siêu tốc (10 luồng song song, w1024 sắc nét)
 - Phát hiện & trích xuất vector 512 chiều ArcFace + Ràng buộc vật lý Cannot-Link (không gộp 2 người đứng chung 1 ảnh)
 - Tự nối cụm đa vòng khi mẫu thay nhiều trang phục, đổi góc chụp nghiêng sâu, đổi kiểu tóc/ánh sáng
-- Phân tích luôn Chất lượng ảnh (Độ nét Laplacian + Nhóm ảnh chụp liên tiếp giống nhau dHash64)
+- Phân tích luôn Chất lượng ảnh chuẩn schema {s, t, h, e}: Độ nét Laplacian + Nhắm mắt EAR 3D-68 + Nhóm ảnh trùng dHash64
 - Báo tiến độ thời gian thực & đẩy thẳng kết quả về Cloudflare R2 + D1 (không cần git commit gây rác repo!)
 """
 
@@ -102,7 +102,7 @@ def fetch_photos(folder_id):
     else:
         url = f"{CF_API_URL}?folderId={urllib.parse.quote(folder_id)}&refresh=1"
 
-    res = requests.get(url, timeout=40)
+    res = requests.get(url, timeout=45)
     if not res.ok:
         raise RuntimeError(f"Cloudflare API trả về HTTP {res.status_code}")
     data = res.json()
@@ -158,20 +158,65 @@ def hamming_hex(h1, h2):
         return 64
 
 
-def compute_sharpness(gray_img, faces):
-    if faces:
-        # Ưu tiên đo độ nét Laplacian ngay trên vùng khuôn mặt rõ nhất
-        best = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-        ih, iw = gray_img.shape[:2]
-        x1, y1, x2, y2 = [int(v) for v in best.bbox]
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(iw, x2), min(ih, y2)
-        roi = gray_img[y1:y2, x1:x2]
-        if roi.size >= 400:
-            roi_norm = cv2.resize(roi, (128, 128), interpolation=cv2.INTER_AREA)
-            return float(cv2.Laplacian(roi_norm, cv2.CV_64F).var())
-    small = cv2.resize(gray_img, (256, 256), interpolation=cv2.INTER_AREA)
-    return float(cv2.Laplacian(small, cv2.CV_64F).var())
+def compute_sharpness_and_type(gray_img, faces):
+    ih, iw = gray_img.shape[:2]
+    scale = min(400.0, float(iw)) / max(1.0, float(iw))
+    w_norm = max(8, int(round(iw * scale)))
+    h_norm = max(8, int(round(ih * scale)))
+    small = cv2.resize(gray_img, (w_norm, h_norm), interpolation=cv2.INTER_AREA)
+
+    best_face_sharp = None
+    for f in faces:
+        x1, y1, x2, y2 = [float(v) * scale for v in f.bbox]
+        fw, fh = x2 - x1, y2 - y1
+        if fw < 40:
+            continue
+        rx1 = max(0, int(x1 + fw * 0.12))
+        ry1 = max(0, int(y1 + fh * 0.12))
+        rx2 = min(w_norm, int(x1 + fw * 0.88))
+        ry2 = min(h_norm, int(y1 + fh * 0.88))
+        roi = small[ry1:ry2, rx1:rx2]
+        if roi.size >= 64:
+            v = float(cv2.Laplacian(roi, cv2.CV_64F).var())
+            if best_face_sharp is None or v > best_face_sharp:
+                best_face_sharp = v
+
+    if best_face_sharp is not None:
+        return best_face_sharp, "f"
+
+    tile_sharp = 0.0
+    tw = max(2, w_norm // 4)
+    th = max(2, h_norm // 4)
+    for ty in range(4):
+        for tx in range(4):
+            roi = small[ty * th : (ty + 1) * th, tx * tw : (tx + 1) * tw]
+            if roi.size >= 64:
+                v = float(cv2.Laplacian(roi, cv2.CV_64F).var())
+                if v > tile_sharp:
+                    tile_sharp = v
+    return tile_sharp, "t"
+
+
+def extract_face_eyes_ear(faces, img_width):
+    """Tính Eye Aspect Ratio (EAR) từ 68 điểm 3D Landmark của InsightFace buffalo_l."""
+    scale_400 = min(400.0, float(img_width)) / max(1.0, float(img_width))
+    eyes_out = []
+    for f in faces:
+        lmk = getattr(f, "landmark_3d_68", None)
+        if lmk is None or len(lmk) < 48:
+            continue
+        pts = np.asarray(lmk[:, :3], dtype=np.float32)
+        # Left eye: 36..41, Right eye: 42..47
+        l_w = float(np.linalg.norm(pts[36] - pts[39]))
+        r_w = float(np.linalg.norm(pts[42] - pts[45]))
+        if l_w < 1e-3 or r_w < 1e-3:
+            continue
+        ear_l = (float(np.linalg.norm(pts[37] - pts[41])) + float(np.linalg.norm(pts[38] - pts[40]))) / (2.0 * l_w)
+        ear_r = (float(np.linalg.norm(pts[43] - pts[47])) + float(np.linalg.norm(pts[44] - pts[46]))) / (2.0 * r_w)
+        fw_400 = int(round((float(f.bbox[2]) - float(f.bbox[0])) * scale_400))
+        if fw_400 >= 20:
+            eyes_out.append([round(ear_l, 3), round(ear_r, 3), fw_400])
+    return eyes_out
 
 
 def crop_avatar_base64(img, bbox, size=96):
@@ -195,29 +240,61 @@ def crop_avatar_base64(img, bbox, size=96):
 
 
 def summarize_quality(photos, raw_quality):
-    sharp_vals = [raw_quality[p["id"]]["sharp"] for p in photos if p["id"] in raw_quality and raw_quality[p["id"]]["sharp"] > 0]
-    median_sharp = float(np.median(sharp_vals)) if sharp_vals else 100.0
-    blur_thresh = median_sharp * 0.38
+    face_vals = [raw_quality[p["id"]]["s"] for p in photos if p["id"] in raw_quality and raw_quality[p["id"]]["t"] == "f"]
+    tile_vals = [raw_quality[p["id"]]["s"] for p in photos if p["id"] in raw_quality and raw_quality[p["id"]]["t"] != "f"]
+    all_vals = face_vals + tile_vals
+    all_med = float(np.median(all_vals)) if all_vals else 100.0
+    med_face = float(np.median(face_vals)) if len(face_vals) >= 5 else all_med
+    med_tile = float(np.median(tile_vals)) if len(tile_vals) >= 5 else all_med
 
     blurry = 0
+    blink = 0
     for p in photos:
         q = raw_quality.get(p["id"])
-        if q and q["sharp"] < blur_thresh:
+        if not q:
+            continue
+        med = med_face if q.get("t") == "f" else med_tile
+        sharp_rel = (q["s"] / med) if med > 0 else 1.0
+        if sharp_rel < 0.38:
             blurry += 1
 
-    groups = 0
-    in_group = False
-    for i in range(1, len(photos)):
-        q_prev = raw_quality.get(photos[i - 1]["id"])
-        q_cur = raw_quality.get(photos[i]["id"])
-        if q_prev and q_cur and hamming_hex(q_prev["hash"], q_cur["hash"]) <= 10:
-            if not in_group:
-                groups += 1
-                in_group = True
-        else:
-            in_group = False
+        eyes = q.get("e") or []
+        if eyes:
+            max_w = max((e[2] for e in eyes), default=0)
+            mains = [e for e in eyes if e[2] >= max(34, max_w * 0.55)]
+            if any(((e[0] + e[1]) / 2.0) < 0.18 for e in mains):
+                blink += 1
 
-    return {"groups": groups, "blink": 0, "blurry": blurry, "total": len(photos)}
+    groups = 0
+    cur_len = 0
+    first_hash = ""
+    last_hash = ""
+    for p in photos:
+        q = raw_quality.get(p["id"])
+        h = q.get("h") if q else None
+        if not h:
+            if cur_len > 1:
+                groups += 1
+            cur_len = 0
+            continue
+        if cur_len == 0:
+            cur_len = 1
+            first_hash = h
+            last_hash = h
+        else:
+            if hamming_hex(last_hash, h) <= 10 and hamming_hex(first_hash, h) <= 16:
+                cur_len += 1
+                last_hash = h
+            else:
+                if cur_len > 1:
+                    groups += 1
+                cur_len = 1
+                first_hash = h
+                last_hash = h
+    if cur_len > 1:
+        groups += 1
+
+    return {"groups": groups, "blink": blink, "blurry": blurry, "total": len(photos)}
 
 
 def main():
@@ -240,7 +317,11 @@ def main():
             return
 
         report_progress(folder_id, slug, "loading_model", 18, f"🧠 Đang khởi động InsightFace ArcFace 300MB cho {len(photos)} ảnh...")
-        app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
+        app = FaceAnalysis(
+            name="buffalo_l",
+            allowed_modules=["detection", "recognition", "landmark_3d_68"],
+            providers=["CPUExecutionProvider"],
+        )
         app.prepare(ctx_id=0, det_size=(640, 640))
 
         all_detections = []
@@ -270,13 +351,14 @@ def main():
                 gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
                 dhash = compute_dhash_hex(gray)
                 faces = app.get(img)
-                sharp = compute_sharpness(gray, faces)
+                sharp, sharp_type = compute_sharpness_and_type(gray, faces)
+                eyes_ear = extract_face_eyes_ear(faces, img.shape[1])
 
                 raw_quality[p_id] = {
-                    "sharp": round(sharp, 1),
-                    "hash": dhash,
-                    "ear": None,
-                    "faces": len(faces),
+                    "s": round(sharp, 1),
+                    "t": sharp_type,
+                    "h": dhash,
+                    "e": eyes_ear,
                 }
 
                 for face in faces:
@@ -425,7 +507,6 @@ def main():
                 quality_summary=q_sum,
             )
         else:
-            # Fallback lưu ra file local nếu chạy tay trên máy tính
             data_dir = os.path.join(os.path.dirname(__file__), "..", "data")
             os.makedirs(data_dir, exist_ok=True)
             out_path = os.path.join(data_dir, f"faces_{slug}.json")

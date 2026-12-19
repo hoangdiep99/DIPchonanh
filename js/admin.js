@@ -5,12 +5,12 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.60';
-import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.60';
-import { FaceFilterEngine } from './face-filter.js?v=10.60';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.60';
-import { StorageManager } from './storage.js?v=10.60';
-import { getAlbumViewStats } from './analytics.js?v=10.60';
+import { STUDIO_CONFIG } from '../config.js?v=10.61';
+import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.61';
+import { FaceFilterEngine } from './face-filter.js?v=10.61';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.61';
+import { StorageManager } from './storage.js?v=10.61';
+import { getAlbumViewStats } from './analytics.js?v=10.61';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
@@ -1138,6 +1138,7 @@ export class AdminManager {
         coverFallbackUrl: existingItem.coverFallbackUrl,
         coverPhotoId: existingItem.coverPhotoId,
         photoCount: existingItem.photoCount,
+        faceCount: existingItem.faceCount,
       } : {}),
       folderId,
       client,
@@ -1182,8 +1183,18 @@ export class AdminManager {
 
     this.resultWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
-    // Tự động kích hoạt AI quét & nhận diện khuôn mặt cho album này ngay lập tức
-    this.startAutoScanForAlbum(folderId, slug);
+    // Mặc định ban đầu: Tự động kích hoạt Quét AI Siêu Chuẩn (Server InsightFace 300MB)
+    // (Nếu chỉ bấm "Sửa" thông tin hợp đồng của link đã có sẵn dữ liệu mặt thì hiển thị lại mặt cũ, không quét đè)
+    const hasExistingClusters =
+      isEdit &&
+      ((existingItem && existingItem.faceCount > 0) ||
+        localStorage.getItem(`studio_clusters_${folderId}`) ||
+        (slug && localStorage.getItem(`studio_clusters_${slug}`)));
+    if (hasExistingClusters) {
+      this.startAutoScanForAlbum(folderId, slug, false);
+    } else {
+      this.startServerInsightFaceScan(folderId, slug);
+    }
   }
 
   // --- HỆ THỐNG AI TỰ ĐỘNG QUÉT & GOM NHÓM KHUÔN MẶT TRONG ADMIN ---
