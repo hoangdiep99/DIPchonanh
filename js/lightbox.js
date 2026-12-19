@@ -5,8 +5,8 @@
  * - Phóng to chi tiết (Zoom) bằng nút, cuộn chuột, chạm đúp, chụm 2 ngón & kéo di chuyển
  * - Khu vực thao tác nhanh nằm gọn dưới đáy (có thể thu gọn): Chọn, Ưu tiên, Quick Tags, Ghi chú
  */
-import { attachImageWithFallback } from './drive.js?v=10.61';
-import { ICONS } from './icons.js?v=10.61';
+import { attachImageWithFallback } from './drive.js?v=10.62';
+import { ICONS } from './icons.js?v=10.62';
 
 export class LightboxModal {
   constructor(modalEl, options) {
@@ -106,8 +106,47 @@ export class LightboxModal {
       this.quickTagsEl.appendChild(btn);
     }
 
-    if (!this.allowDownload && this.downloadLink) {
-      this.downloadLink.classList.add('hidden');
+    this.setAllowDownload(this.allowDownload);
+  }
+
+  setAllowDownload(allowed) {
+    this.allowDownload = Boolean(allowed);
+    if (this.downloadLink) {
+      this.downloadLink.classList.toggle('hidden', !this.allowDownload);
+    }
+    if (this.modalEl) {
+      this.modalEl.classList.toggle('is-download-locked', !this.allowDownload);
+    }
+  }
+
+  fitImageBox() {
+    if (!this.imgEl || !this.stageEl || this.imgEl.classList.contains('hidden')) return;
+    const nw = this.imgEl.naturalWidth;
+    const nh = this.imgEl.naturalHeight;
+    const sw = this.stageEl.clientWidth;
+    const sh = this.stageEl.clientHeight;
+    if (!nw || !nh || !sw || !sh) {
+      this.imgEl.style.width = '';
+      this.imgEl.style.height = '';
+      return;
+    }
+    const padX = sw <= 768 ? 8 : 24;
+    const padY = sw <= 768 ? 8 : 16;
+    const cw = Math.max(80, sw - padX);
+    const ch = Math.max(80, sh - padY);
+    const ratio = Math.min(cw / nw, ch / nh);
+    this.imgEl.style.width = `${Math.max(1, Math.round(nw * ratio))}px`;
+    this.imgEl.style.height = `${Math.max(1, Math.round(nh * ratio))}px`;
+  }
+
+  flushPendingSuperRes() {
+    if (this._pendingSuperSrc && this._pendingSuperToken === this.activeLoadToken) {
+      const nextSrc = this._pendingSuperSrc;
+      this._pendingSuperSrc = '';
+      this.imgEl.src = nextSrc;
+      this.isSuperResLoaded = true;
+      this.isLoadingSuperRes = false;
+      this.updateHdBadge();
     }
   }
 
@@ -249,9 +288,27 @@ export class LightboxModal {
       }
     });
 
-    // Ngăn trình duyệt kéo ảnh mặc định khi kéo chuột trên máy tính
+    // Khớp khung DOM của <img> chuẩn xác 100% tỉ lệ ảnh gốc để khi ấn giữ trên iPhone/Android không bao giờ bị méo/lệch tỉ lệ
+    this.imgEl?.addEventListener('load', () => this.fitImageBox());
+    if (typeof ResizeObserver !== 'undefined' && this.stageEl) {
+      this._stageResizeObserver = new ResizeObserver(() => {
+        if (this.isOpen) this.fitImageBox();
+      });
+      this._stageResizeObserver.observe(this.stageEl);
+    }
+
+    // Ngăn trình duyệt kéo ảnh mặc định khi kéo chuột trên máy tính, nhưng CHO PHÉP ấn giữ lưu ảnh trên điện thoại khi bật tải ảnh
     this.imgEl?.addEventListener('dragstart', (e) => e.preventDefault());
-    this.stageEl.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.stageEl.addEventListener('contextmenu', (e) => {
+      if (this.allowDownload && e.target === this.imgEl && !this.isPinching) {
+        this.isDragging = false;
+        this.isTouchDown = false;
+        this.lastTapTime = 0;
+        this.imgContainerEl.style.opacity = '';
+        return;
+      }
+      e.preventDefault();
+    });
 
     // Cuộn chuột để zoom đúng vào vị trí con trỏ trên máy tính
     this.stageEl.addEventListener(
@@ -344,10 +401,12 @@ export class LightboxModal {
     this.lastTapX = 0;
     this.lastTapY = 0;
 
+    this.isTouchDown = false;
     this.stageEl.addEventListener(
       'touchstart',
       (e) => {
         this.lastTouchTime = Date.now();
+        this.isTouchDown = true;
         if (e.target.closest('button')) return;
 
         if (e.touches.length === 2) {
@@ -414,8 +473,23 @@ export class LightboxModal {
       { passive: false }
     );
 
+    this.stageEl.addEventListener('touchcancel', () => {
+      this.isTouchDown = false;
+      this.isDragging = false;
+      this.isPinching = false;
+      this.pinchStartDist = 0;
+      this.lastTapTime = 0;
+      this.imgContainerEl.style.opacity = '';
+      this.applyTransform(true);
+      this.flushPendingSuperRes();
+    });
+
     this.stageEl.addEventListener('touchend', (e) => {
       this.lastTouchTime = Date.now();
+      if (!e.touches || e.touches.length === 0) {
+        this.isTouchDown = false;
+        this.flushPendingSuperRes();
+      }
       if (this.isPinching) {
         if (e.touches.length < 2) {
           this.isPinching = false;
@@ -440,11 +514,19 @@ export class LightboxModal {
       const dy = touch.clientY - this.swipeStartY;
       const movedDist = Math.hypot(dx, dy);
 
-      // Kiểm tra chạm đơn / chạm đúp (khi ngón tay gần như không di chuyển)
+      const holdDuration = Date.now() - (this.swipeStartTime || Date.now());
+      // Nếu người dùng ấn giữ lâu (>= 260ms) để lưu ảnh thì tuyệt đối KHÔNG kích hoạt chạm đúp zoom
+      if (movedDist < 14 && holdDuration >= 260) {
+        this.lastTapTime = 0;
+        this.applyTransform(true);
+        return;
+      }
+
+      // Kiểm tra chạm đơn / chạm đúp nhanh (< 260ms, ngón tay gần như không di chuyển)
       if (movedDist < 14 && !e.target.closest('button')) {
         const now = Date.now();
         const tapDist = Math.hypot(touch.clientX - this.lastTapX, touch.clientY - this.lastTapY);
-        if (now - this.lastTapTime < 350 && tapDist < 45) {
+        if (now - this.lastTapTime < 340 && tapDist < 45) {
           e.preventDefault();
           this.lastTapTime = 0;
           if (this.scale > 1.05) {
@@ -532,10 +614,13 @@ export class LightboxModal {
       this.noteToggleBtn?.classList.remove('is-active');
     }
 
+    this.lastTapTime = 0;
+    this.isTouchDown = false;
     this.modalEl.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
 
     this.renderCurrentPhoto();
+    requestAnimationFrame(() => this.fitImageBox());
     if (focusNote) {
       setTimeout(() => this.noteInput.focus(), 80);
     }
@@ -588,6 +673,9 @@ export class LightboxModal {
 
     // Hiển thị tức thì ảnh w800 đã cache trong lưới, sau đó nâng cấp lên w2560 mượt mà
     const token = ++this.activeLoadToken;
+    this._pendingSuperSrc = '';
+    this._pendingSuperToken = token;
+    this.lastTapTime = 0;
     this.isSuperResLoaded = false;
     this.isLoadingSuperRes = false;
     this.updateHdBadge();
@@ -758,6 +846,12 @@ export class LightboxModal {
     const superImg = new Image();
     attachImageWithFallback(superImg, photo.originalUrl, photo.originalFallbacks, (loaded) => {
       if (token !== this.activeLoadToken) return;
+      // Nếu ngón tay đang ấn giữ trên màn hình để lưu ảnh thì đợi nhả tay mới thay src để không làm ngắt bảng Lưu Ảnh của iPhone
+      if (this.isTouchDown && this.imgEl.naturalWidth >= 1000) {
+        this._pendingSuperSrc = loaded.src;
+        this._pendingSuperToken = token;
+        return;
+      }
       this.imgEl.src = loaded.src;
       this.isSuperResLoaded = true;
       this.isLoadingSuperRes = false;

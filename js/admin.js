@@ -5,12 +5,12 @@
  * - Sinh đường link siêu ngắn gọn theo tên khách (Ví dụ: ?k=namlinh hoặc ?k=doicuoi).
  * - Thao tác 1-chạm ngay trên từng card: Copy Link, Copy Zalo, Chỉnh sửa, Mở, Xóa.
  */
-import { STUDIO_CONFIG } from '../config.js?v=10.61';
-import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.61';
-import { FaceFilterEngine } from './face-filter.js?v=10.61';
-import { PhotoQualityAnalyzer } from './quality-check.js?v=10.61';
-import { StorageManager } from './storage.js?v=10.61';
-import { getAlbumViewStats } from './analytics.js?v=10.61';
+import { STUDIO_CONFIG } from '../config.js?v=10.62';
+import { extractDriveFolderId, loadDriveAlbum, clearAlbumCache } from './drive.js?v=10.62';
+import { FaceFilterEngine } from './face-filter.js?v=10.62';
+import { PhotoQualityAnalyzer } from './quality-check.js?v=10.62';
+import { StorageManager } from './storage.js?v=10.62';
+import { getAlbumViewStats } from './analytics.js?v=10.62';
 
 const ADMIN_STORAGE_KEY = 'studio_admin_history';
 const ADMIN_DELETED_KEY = 'studio_admin_deleted_albums';
